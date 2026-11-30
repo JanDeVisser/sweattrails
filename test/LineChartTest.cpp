@@ -8,6 +8,7 @@
  */
 
 #include <cmath>
+#include <format>
 #include <memory>
 
 #include <LineChart.h>
@@ -113,6 +114,61 @@ void test_scale_with_steps()
     CHECK((chart->scale() == ChartScale { .bottom = 225, .top = 300, .step = 15 }));
 }
 
+// The plot is 365 wide for 366 xs: a pixel a day.
+void test_x_under()
+{
+    Test::ScopedTestApp app;
+    auto                chart = make_chart();
+    chart->series = {
+        { .label = "2026", .values = std::vector<double>(100, 1) },
+        { .label = "2025", .values = std::vector<double>(200, 1) },
+    };
+    // No hover without a label for the x.
+    CHECK(!chart->x_under(150));
+    chart->x_label = [](size_t x) { return std::format("day {}", x); };
+    CHECK_EQ(chart->x_under(100).value_or(9999), 0uz);
+    CHECK_EQ(chart->x_under(150.4f).value_or(9999), 50uz);
+    CHECK_EQ(chart->x_under(150.6f).value_or(9999), 51uz);
+    // Past the longest line: its last value.
+    CHECK_EQ(chart->x_under(400).value_or(9999), 199uz);
+    CHECK(!chart->x_under(99));
+    CHECK(!chart->x_under(466));
+    chart->series.clear();
+    CHECK(!chart->x_under(150));
+}
+
+void test_legend()
+{
+    Test::ScopedTestApp app;
+    auto                chart = make_chart();
+    chart->series = {
+        { .label = "CTL", .color = SKYBLUE, .values = { 1, 2.4, 3 } },
+        { .label = "TSB", .color = YELLOW, .values = { -1, -2 } },
+    };
+    auto names = chart->legend();
+    CHECK_EQ(names.size(), 2uz);
+    CHECK_EQ(names[0].text, "CTL");
+    CHECK_EQ(names[1].text, "TSB");
+
+    chart->x_label = [](size_t x) { return std::format("day {}", x); };
+    chart->mark = 1;
+    auto values = chart->legend();
+    CHECK_EQ(values.size(), 3uz);
+    CHECK_EQ(values[0].text, "CTL 2.4");
+    CHECK(ColorIsEqual(values[0].color, SKYBLUE));
+    CHECK_EQ(values[1].text, "TSB -2");
+    CHECK_EQ(values[2].text, "day 1");
+    CHECK(ColorIsEqual(values[2].color, RAYWHITE));
+
+    // TSB doesn't reach the mark: it's left out.
+    chart->mark = 2;
+    chart->legend_value = [](double v) { return std::format("{:.0f}!", v); };
+    values = chart->legend();
+    CHECK_EQ(values.size(), 2uz);
+    CHECK_EQ(values[0].text, "CTL 3!");
+    CHECK_EQ(values[1].text, "day 2");
+}
+
 void test_nice_range()
 {
     CHECK((nice_range(0, 85) == nice_scale(85)));
@@ -150,5 +206,7 @@ int main()
     test_nice_span();
     test_scale_with_steps();
     test_nice_range_in_fractions();
+    test_x_under();
+    test_legend();
     return Test::test_result();
 }

@@ -26,6 +26,12 @@ constexpr Color ChartLabelColor = LIGHTGRAY;
 
 using FormatValue = std::function<std::string(double)>;
 
+// A piece of a chart's legend, in its line's colour.
+struct ChartLabel {
+    std::string text { };
+    Color       color { RAYWHITE };
+};
+
 // A scale from `bottom` to `top`, in steps of `step`: 1, 2 or 5 times a
 // power of ten, from 0 or below, unless the chart picks its own steps.
 struct ChartScale {

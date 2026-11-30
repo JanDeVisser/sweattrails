@@ -1030,6 +1030,211 @@ void test_new_summaries_in_the_fitness()
     }
 }
 
+void test_short_day()
+{
+    CHECK_EQ(short_day(Today), "Mon 15 Jun");
+    CHECK_EQ(short_day(std::chrono::year { 2026 } / 3 / 12), "Thu 12 Mar");
+}
+
+FitnessDay fitness_day(unsigned month, unsigned day, double ctl, double tsb)
+{
+    return FitnessDay { .day = std::chrono::year { 2026 } / month / day, .ctl = ctl, .tsb = tsb };
+}
+
+// The days before the first activity are at 0, as on the chart.
+void test_fitness_chart_days()
+{
+    std::vector<FitnessDay> const days { fitness_day(1, 3, 10, -10), fitness_day(1, 4, 12, -11), fitness_day(1, 5, 13, -12) };
+    auto const                    chart_days = fitness_chart_days(days, 2026, std::chrono::year { 2026 } / 1 / 4);
+    CHECK_EQ(chart_days.size(), 4uz);
+    if (chart_days.size() == 4) {
+        CHECK(chart_days[0].day == std::chrono::year { 2026 } / 1 / 1);
+        CHECK_EQ(chart_days[0].ctl, 0.0);
+        CHECK(chart_days[1].day == std::chrono::year { 2026 } / 1 / 2);
+        CHECK_EQ(chart_days[2].ctl, 10.0);
+        CHECK_EQ(chart_days[3].tsb, -11.0);
+    }
+    CHECK(fitness_chart_days({ }, 2026, Today).empty());
+}
+
+// On a tie, the first day counts; the first activity's year starts at 0.
+void test_fitness_extremes()
+{
+    std::vector<FitnessDay> const days {
+        fitness_day(1, 1, 0, 0),
+        fitness_day(1, 2, 5, -2),
+        fitness_day(1, 3, 5, 4),
+        fitness_day(1, 4, 3, -2),
+        fitness_day(1, 5, 0, 4),
+    };
+    auto const extremes = fitness_extremes(days);
+    CHECK(extremes.has_value());
+    if (extremes) {
+        CHECK_EQ(extremes->ctl_high, 1uz);
+        CHECK_EQ(extremes->ctl_low, 0uz);
+        CHECK_EQ(extremes->tsb_high, 2uz);
+        CHECK_EQ(extremes->tsb_low, 1uz);
+    }
+    CHECK(!fitness_extremes({ }).has_value());
+}
+
+void test_fitness_extremes_spans()
+{
+    std::vector<FitnessDay> const days {
+        fitness_day(1, 5, 40.2, -31.6),
+        fitness_day(3, 12, 84.6, 2),
+        fitness_day(6, 1, 60, 17.5),
+    };
+    std::vector<size_t> clicked;
+    auto const          spans = fitness_extremes_spans(days, FitnessExtremes { .ctl_high = 1, .ctl_low = 0, .tsb_high = 2, .tsb_low = 0 },
+        [&clicked](size_t ix) { clicked.push_back(ix); });
+    std::string         text;
+    for (auto const &span : spans) {
+        text += span.text;
+        if (span.on_click) {
+            span.on_click();
+        }
+    }
+    CHECK_EQ(text, "CTL high 85 Thu 12 Mar · low 40 Mon 5 Jan    TSB high 18 Mon 1 Jun · low -32 Mon 5 Jan");
+    CHECK((clicked == std::vector<size_t> { 1, 0, 2, 0 }));
+}
+
+void test_fitness_week_row()
+{
+    std::vector<FitnessWeek> const weeks {
+        FitnessWeek { .monday = std::chrono::year { 2026 } / 1 / 5 },
+        FitnessWeek { .monday = std::chrono::year { 2026 } / 1 / 12 },
+    };
+    CHECK(!fitness_week_row(weeks, std::chrono::year { 2026 } / 1 / 4).has_value());
+    CHECK_EQ(fitness_week_row(weeks, std::chrono::year { 2026 } / 1 / 5).value_or(99), 0uz);
+    CHECK_EQ(fitness_week_row(weeks, std::chrono::year { 2026 } / 1 / 11).value_or(99), 0uz);
+    CHECK_EQ(fitness_week_row(weeks, std::chrono::year { 2026 } / 1 / 18).value_or(99), 1uz);
+    CHECK(!fitness_week_row(weeks, std::chrono::year { 2026 } / 1 / 19).has_value());
+}
+
+// Day 151 of 2026 is Monday the 1st of June.
+void test_fitness_mark()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_fitness_screen();
+    screen->toggle_fitness();
+    CHECK(screen->lines->x_label != nullptr);
+    screen->mark_day(152);
+    CHECK(screen->lines->mark == 152uz);
+    CHECK(screen->table->selection == 21uz); // Mon 1 Jun
+    auto const legend = screen->lines->legend();
+    CHECK_EQ(legend.size(), 4uz);
+    if (legend.size() == 4) {
+        CHECK(legend[0].text.starts_with("CTL "));
+        CHECK(!legend[0].text.contains('.'));
+        CHECK_EQ(legend[3].text, "Tue 2 Jun");
+    }
+    // Saturday the 3rd of January is in last year's week: no row.
+    screen->mark_day(2);
+    CHECK(!screen->table->selection);
+    // Up and Down move the selection, not the mark.
+    screen->step_row(1);
+    CHECK(screen->lines->mark == 2uz);
+    // Another year clears it.
+    screen->step_year(-1);
+    CHECK(!screen->lines->mark);
+}
+
+// Clicking the highest CTL marks its day: the 14th, the last hard ride.
+void test_fitness_extremes_line()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_fitness_screen();
+    CHECK(screen->extremes->policy == SizePolicy::Hide);
+    screen->toggle_fitness();
+    CHECK(screen->extremes->policy != SizePolicy::Hide);
+    auto const &spans = screen->extremes->spans;
+    CHECK_EQ(spans.size(), 8uz);
+    if (spans.size() == 8) {
+        CHECK(spans[1].text.starts_with("high "));
+        CHECK(spans[1].text.ends_with(" Sun 14 Jun"));
+        // Before the first ride of the year, CTL had decayed from 2021's
+        // run to 0.
+        CHECK(spans[3].text.starts_with("low 0 "));
+        spans[1].on_click();
+        CHECK(screen->lines->mark == 164uz);
+        CHECK(screen->table->selection == 22uz); // Mon 8 Jun
+    }
+    // Leaving the fitness clears the mark and hides the line.
+    screen->toggle_fitness();
+    CHECK(!screen->lines->mark);
+    CHECK(screen->extremes->policy == SizePolicy::Hide);
+}
+
+void test_fitness_extremes_without_thresholds()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_fitness_screen({ });
+    screen->toggle_fitness();
+    CHECK(screen->extremes->spans.empty());
+    CHECK(screen->extremes->policy == SizePolicy::Hide);
+}
+
+// New summaries, as from the job: the same day stays marked.
+void test_new_summaries_keep_the_mark()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_fitness_screen();
+    screen->toggle_fitness();
+    screen->mark_day(152);
+    auto summaries = screen->summaries;
+    summaries.push_back(hard_ride(6, 15));
+    screen->set_summaries(summaries);
+    CHECK(screen->lines->mark == 152uz);
+    CHECK(screen->table->selection == 21uz);
+}
+
+// The year-to-date lines are marked by day of the year, also past today,
+// where only the years before have values.
+void test_year_to_date_mark()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->toggle_lines();
+    screen->mark_day(200);
+    CHECK(screen->table->selection == 6uz); // July
+    auto const legend = screen->lines->legend();
+    CHECK_EQ(legend.size(), 3uz);
+    if (legend.size() == 3) {
+        CHECK_EQ(legend[0].text, "2025 84.7 km");
+        CHECK_EQ(legend[1].text, "2024 0.0 km");
+        CHECK_EQ(legend[2].text, "Mon 20 Jul");
+    }
+    screen->set_metric(Metric::Time);
+    CHECK(screen->lines->mark == 200uz);
+    auto const hours = screen->lines->legend();
+    CHECK_EQ(hours.front().text, "2025 3:01");
+}
+
+// The 2024 line has a 29th of February, so it has 366 days; the 2026 chart's
+// last x is still the 31st of December, not New Year's Day of 2027.
+void test_year_to_date_mark_in_a_leap_year_before()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->toggle_lines();
+    CHECK_EQ(screen->lines->x_count, 366uz);
+    screen->mark_day(365);
+    CHECK(screen->table->selection == 11uz); // December, not January
+    CHECK(screen->lines->mark == 364uz);
+    auto const legend = screen->lines->legend();
+    CHECK_EQ(legend.back().text, "Thu 31 Dec");
+}
+
+// No hover over the power curve.
+void test_no_mark_on_the_curve()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->toggle_curve();
+    CHECK(screen->lines->x_label == nullptr);
+}
+
 // The curve of a rider with a CP of `cp` and a W' of 20 kJ, up to `to`
 // seconds.
 std::vector<u16> modelled(double cp, u32 to)
@@ -1837,5 +2042,17 @@ int main()
     test_pace_rows_over_an_hour();
     test_rows_of_a_leg();
     test_pace_refreshed_in_place();
+    test_short_day();
+    test_fitness_chart_days();
+    test_fitness_extremes();
+    test_fitness_extremes_spans();
+    test_fitness_week_row();
+    test_fitness_mark();
+    test_fitness_extremes_line();
+    test_fitness_extremes_without_thresholds();
+    test_new_summaries_keep_the_mark();
+    test_year_to_date_mark();
+    test_year_to_date_mark_in_a_leap_year_before();
+    test_no_mark_on_the_curve();
     return Test::test_result();
 }
