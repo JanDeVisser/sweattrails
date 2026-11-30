@@ -1625,32 +1625,103 @@ void cmd_device_laps(pSweatTrails const &sweattrails, JSONValue const &)
     set_laps(sweattrails, *activity, std::nullopt);
 }
 
-// Opens the summaries, on this year by week, and on the sport of the
-// activity on display, or closes them.
+// Opens the summaries on this year by week, on `sport`, or else on the
+// sport of the activity on display.
+void open_summaries(pSweatTrails const &sweattrails, std::optional<VolumeSport> sport)
+{
+    if (auto const &activity = sweattrails->activity_display->activity; !sport && activity) {
+        sport = volume_sport(activity->activity.sport, activity->activity.sub_sport);
+    }
+    auto const now = DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)));
+    auto const today = std::chrono::year { now.year } / std::chrono::month { static_cast<unsigned>(now.month) + 1 } / std::chrono::day { now.day_of_month };
+    sweattrails->summaries_screen->thresholds = sweattrails->storage.thresholds;
+    sweattrails->summaries_screen->thresholds_error = sweattrails->thresholds_error;
+    sweattrails->summaries_screen->open(sport.value_or(VolumeSport::Running), today);
+    sweattrails->show_summaries(true);
+}
+
+// Ctrl+T: opens the summaries, or closes them.
 void cmd_summaries(pSweatTrails const &sweattrails, JSONValue const &)
 {
     if (sweattrails->showing_summaries()) {
         sweattrails->show_summaries(false);
         return;
     }
-    auto sport = VolumeSport::Running;
-    if (auto const &activity = sweattrails->activity_display->activity; activity) {
-        sport = volume_sport(activity->activity.sport, activity->activity.sub_sport).value_or(VolumeSport::Running);
-    }
-    auto const now = DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)));
-    auto const today = std::chrono::year { now.year } / std::chrono::month { static_cast<unsigned>(now.month) + 1 } / std::chrono::day { now.day_of_month };
-    sweattrails->summaries_screen->thresholds = sweattrails->storage.thresholds;
-    sweattrails->summaries_screen->thresholds_error = sweattrails->thresholds_error;
-    sweattrails->summaries_screen->open(sport, today);
-    sweattrails->show_summaries(true);
+    open_summaries(sweattrails, { });
 }
 
-// The Gear screen, or back to the activity from it. The gear is read
-// again, and the sidecars' picks by a job, so that an edit shows.
+// The menu's items for the totals' views go to them, from any screen:
+// from another, the totals open as Ctrl+T opens them.
+void show_summary(pSweatTrails const &sweattrails, Graph graph, std::optional<VolumeSport> sport = { })
+{
+    if (!sweattrails->showing_summaries()) {
+        open_summaries(sweattrails, sport);
+    }
+    sweattrails->summaries_screen->go_to(graph, sport);
+}
+
+void cmd_show_activity(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    sweattrails->widget_stack->activate<ActivityDisplay>();
+}
+
+void cmd_show_totals(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    show_summary(sweattrails, Graph::Bars);
+}
+
+void cmd_show_year_to_date(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    show_summary(sweattrails, Graph::YearToDate);
+}
+
+void cmd_show_fitness(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    show_summary(sweattrails, Graph::Fitness);
+}
+
+void cmd_show_power(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    show_summary(sweattrails, Graph::Curve, VolumeSport::Cycling);
+}
+
+void cmd_show_pace(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    show_summary(sweattrails, Graph::Curve, VolumeSport::Running);
+}
+
+// The hamburger's menu, made when it opens. An item is greyed when
+// choosing it would change nothing, so the menu shows where you are.
+std::vector<MenuItem> menu_items(pSweatTrails const &sweattrails)
+{
+    auto const on_totals = [&sweattrails](Graph graph, std::optional<VolumeSport> sport = { }) {
+        return sweattrails->showing_summaries() && sweattrails->summaries_screen->shows(graph, sport);
+    };
+    auto const item = [&sweattrails](std::string_view title, std::string_view task, bool enabled) {
+        return MenuItem {
+            .title = std::string { title },
+            .enabled = enabled,
+            .action = [sweattrails, task = std::string { task }]() { sweattrails->bus.submit(task, JSONValue { }); },
+        };
+    };
+    return {
+        item("Activities", "st-show-activity", !sweattrails->showing_activity()),
+        item("Totals", "st-show-totals", !on_totals(Graph::Bars)),
+        item("Year to date", "st-show-year-to-date", !on_totals(Graph::YearToDate)),
+        item("Fitness", "st-show-fitness", !on_totals(Graph::Fitness)),
+        item("Best power", "st-show-power", !on_totals(Graph::Curve, VolumeSport::Cycling)),
+        item("Best pace", "st-show-pace", !on_totals(Graph::Curve, VolumeSport::Running)),
+        item("Gear", "st-gear-list", !sweattrails->showing_gear()),
+        item("Quit", "st-quit", true),
+    };
+}
+
+// The Gear screen. The gear is read again, and the sidecars' picks by a
+// job, so that an edit shows. From the menu and the palette, so it goes
+// there rather than toggling, as the other items do.
 void cmd_gear_list(pSweatTrails const &sweattrails, JSONValue const &)
 {
     if (sweattrails->showing_gear()) {
-        sweattrails->show_gear(false);
         return;
     }
     sweattrails->read_gear_file();
@@ -3180,12 +3251,7 @@ void SweatTrails::initialize()
 
     // The top bar, the screens, and the status bar, top to bottom.
     top_bar = add_widget<TopBar>();
-    top_bar->menu = [this]() {
-        return std::vector {
-            MenuItem { .title = "Gear", .action = [this]() { bus.submit("st-gear-list", JSONValue { }); } },
-            MenuItem { .title = "Quit", .action = [this]() { bus.submit("st-quit", JSONValue { }); } },
-        };
-    };
+    top_bar->menu = [this]() { return menu_items(the()); };
     top_bar->on_crumb = [this](size_t ix) { open_crumb(the(), ix); };
     widget_stack = add_widget<WidgetStack>();
     activity_display = widget_stack->add_widget<ActivityDisplay>();
@@ -3343,6 +3409,20 @@ void SweatTrails::initialize()
     auto &year = bus.add_task<SweatTrails>("st-summaries-year", self(), cmd_summaries_year).when(on_summaries);
     year.bind(KeyCombo { KEY_LEFT, KModNone }, summaries_argument("step", JSONValue { -1 }), "Totals: earlier");
     year.bind(KeyCombo { KEY_RIGHT, KModNone }, summaries_argument("step", JSONValue { 1 }), "Totals: later");
+    // The menu's items: no keys, as Ctrl+T and G, F or P are short, and
+    // on every screen, so that the palette goes straight to a view.
+    bus.add_task<SweatTrails>("st-show-activity", self(), cmd_show_activity)
+        .titled("Show the activity");
+    bus.add_task<SweatTrails>("st-show-totals", self(), cmd_show_totals)
+        .titled("Show totals");
+    bus.add_task<SweatTrails>("st-show-year-to-date", self(), cmd_show_year_to_date)
+        .titled("Show year to date");
+    bus.add_task<SweatTrails>("st-show-fitness", self(), cmd_show_fitness)
+        .titled("Show fitness");
+    bus.add_task<SweatTrails>("st-show-power", self(), cmd_show_power)
+        .titled("Show best power");
+    bus.add_task<SweatTrails>("st-show-pace", self(), cmd_show_pace)
+        .titled("Show best pace");
     // No key: from the palette and the menu, as it isn't often looked at.
     bus.add_task<SweatTrails>("st-gear-list", self(), cmd_gear_list)
         .titled("Gear: list");

@@ -194,8 +194,12 @@ The commands you last ran from it come first. It's also the way to the
 few commands without a key, such as logging in to Wahoo or Strava.
 Clicking "for commands" at the right of the status bar opens it too.
 
-The bar at the top of the window has a menu button at the left, with
-Quit in it for now.
+The bar at the top of the window has a menu button at the left. Its
+menu has an item for each screen and view: Activities, Totals, Year to
+date, Fitness, Best power, Best pace and Gear, and Quit. They go to
+their screen or view from wherever you are, where Ctrl+T, G, F and P
+toggle it; the item of what's on display is greyed. They're in the
+palette too, as "Show fitness" and the like.
 
 In the palette, and in every other list, a click selects an entry, and
 a double click chooses it, as Enter does.
@@ -432,7 +436,9 @@ On that screen, W, M and Y show weeks, months or years; R and C running
 or cycling; and D, T, N and A put distance, time, the number of
 activities or ascent in the chart. Left and Right go a year back or on,
 and Up and Down through the table. Ctrl+T or Escape goes back to the
-activity.
+activity. The menu's Totals, Year to date, Fitness, Best power and Best
+pace go straight to those views, from any screen; Best power on
+cycling, Best pace on running.
 
 G shows the year so far instead: a line of the total up to each day of
 the year, against the two years before, and a table of where each month
