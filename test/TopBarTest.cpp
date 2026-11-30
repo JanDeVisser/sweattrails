@@ -6,7 +6,7 @@
  * Tests what the top bar does with the mouse: which crumb is where, where
  * the menu opens, and what a click calls. draw() needs raylib, so the
  * tests set the areas it would have set by hand. Opening the menu needs
- * fonts too, so the tests don't click the button with a menu.
+ * fonts too, so the tests click the button only with an empty menu.
  */
 
 #include <memory>
@@ -115,6 +115,26 @@ void test_click_clears_hover()
     bar->handle_input(ScrollInput { .mouse = { .x = 10, .y = 10 }, .pressed = true });
     CHECK(!bar->button_hovered);
 }
+
+// The menu is made when the button is clicked, not before, so its items
+// are as things are then. An empty one, or none, opens nothing.
+void test_menu_made_on_click()
+{
+    auto const bar = bar_with_trail();
+    auto       made = 0;
+    bar->menu = [&made]() {
+        ++made;
+        return std::vector<MenuItem> { };
+    };
+    bar->handle_input(ScrollInput { .mouse = { .x = 10, .y = 10 } });
+    CHECK_EQ(made, 0);
+    bar->handle_input(ScrollInput { .mouse = { .x = 10, .y = 10 }, .pressed = true });
+    CHECK_EQ(made, 1);
+    CHECK(App::the()->modals.empty());
+    bar->menu = nullptr;
+    bar->handle_input(ScrollInput { .mouse = { .x = 10, .y = 10 }, .pressed = true });
+    CHECK(App::the()->modals.empty());
+}
 }
 
 int main()
@@ -126,5 +146,6 @@ int main()
     test_click_on_crumb();
     test_hover();
     test_click_clears_hover();
+    test_menu_made_on_click();
     return Test::test_result();
 }

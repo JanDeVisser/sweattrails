@@ -3180,9 +3180,11 @@ void SweatTrails::initialize()
 
     // The top bar, the screens, and the status bar, top to bottom.
     top_bar = add_widget<TopBar>();
-    top_bar->menu = {
-        MenuItem { .title = "Gear", .action = [this]() { bus.submit("st-gear-list", JSONValue { }); } },
-        MenuItem { .title = "Quit", .action = [this]() { bus.submit("st-quit", JSONValue { }); } },
+    top_bar->menu = [this]() {
+        return std::vector {
+            MenuItem { .title = "Gear", .action = [this]() { bus.submit("st-gear-list", JSONValue { }); } },
+            MenuItem { .title = "Quit", .action = [this]() { bus.submit("st-quit", JSONValue { }); } },
+        };
     };
     top_bar->on_crumb = [this](size_t ix) { open_crumb(the(), ix); };
     widget_stack = add_widget<WidgetStack>();
