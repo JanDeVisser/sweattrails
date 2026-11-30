@@ -468,6 +468,74 @@ void test_drill_down_and_up()
     CHECK(!screen->up());
 }
 
+// The menu's items go to their graph and don't toggle; the sport and
+// year stay.
+void test_go_to()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->step_year(-1); // 2025
+    CHECK(screen->shows(Graph::Bars));
+    CHECK(!screen->shows(Graph::Fitness));
+    screen->go_to(Graph::Fitness);
+    CHECK(screen->view.graph == Graph::Fitness);
+    CHECK(screen->shows(Graph::Fitness));
+    screen->go_to(Graph::Fitness);
+    CHECK(screen->view.graph == Graph::Fitness);
+    screen->go_to(Graph::YearToDate);
+    CHECK(screen->view.graph == Graph::YearToDate);
+    CHECK_EQ(screen->view.year, 2025);
+    CHECK(screen->view.sport == VolumeSport::Cycling);
+    screen->go_to(Graph::Bars);
+    CHECK(screen->view.graph == Graph::Bars);
+    CHECK_EQ(screen->view.year, 2025);
+    CHECK_EQ(screen->chart->bars.size(), 52uz);
+}
+
+// Totals while drilled down backs up to the top, as Backspace would, with
+// the month drilled into selected.
+void test_go_to_the_top_of_the_bars()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->set_period(Period::Year);
+    screen->table->select(0); // 2023
+    screen->drill();
+    screen->drill(2); // March's weeks
+    CHECK(!screen->shows(Graph::Bars));
+    screen->go_to(Graph::Bars);
+    CHECK(screen->shows(Graph::Bars));
+    CHECK(screen->view.period == Period::Year);
+    CHECK(!screen->view.month);
+    CHECK(screen->table->selection == 0uz); // 2023
+}
+
+// Best power and Best pace: the curve on their sport. From the other
+// sport's curve the window stays, as with R; from elsewhere it ends today,
+// as with P.
+void test_go_to_the_curves()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->go_to(Graph::Curve, VolumeSport::Running);
+    CHECK(screen->view.graph == Graph::Curve);
+    CHECK(screen->view.sport == VolumeSport::Running);
+    CHECK(screen->shows(Graph::Curve, VolumeSport::Running));
+    CHECK(!screen->shows(Graph::Curve, VolumeSport::Cycling));
+    CHECK(screen->view.curve_end == Today);
+    auto const earlier = std::chrono::year { 2026 } / std::chrono::May / 18;
+    screen->view.curve_end = earlier;
+    screen->go_to(Graph::Curve, VolumeSport::Running);
+    CHECK(screen->view.curve_end == earlier);
+    screen->go_to(Graph::Curve, VolumeSport::Cycling);
+    CHECK(screen->view.sport == VolumeSport::Cycling);
+    CHECK(screen->view.graph == Graph::Curve);
+    CHECK(screen->view.curve_end == earlier);
+    screen->go_to(Graph::Bars);
+    screen->go_to(Graph::Curve, VolumeSport::Cycling);
+    CHECK(screen->view.curve_end == Today);
+}
+
 // Starting from the weeks: a week drills to its ride; a month from the
 // months view to its weeks, and back up to the months.
 void test_drill_from_weeks_and_months()
@@ -2054,5 +2122,8 @@ int main()
     test_year_to_date_mark();
     test_year_to_date_mark_in_a_leap_year_before();
     test_no_mark_on_the_curve();
+    test_go_to();
+    test_go_to_the_top_of_the_bars();
+    test_go_to_the_curves();
     return Test::test_result();
 }

@@ -249,6 +249,11 @@ struct SummariesScreen : public Layout {
     // P: the power or pace curve of the 90 days up to today, by the
     // sport, or back to the bars.
     void toggle_curve();
+    // The menu's items: to `graph`, on `sport` if given, rather than
+    // toggling. To the bars while drilled down backs up to the top.
+    void go_to(Graph graph, std::optional<VolumeSport> sport = { });
+    // Whether go_to() with these would change nothing.
+    [[nodiscard]] bool shows(Graph graph, std::optional<VolumeSport> sport = { }) const;
     // A year back or forward; in the curve, 4 weeks.
     void step_year(int step);
     // Up and Down through the table's rows.
