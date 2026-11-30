@@ -4,12 +4,16 @@
  * SPDX-License-Identifier: MIT
  *
  * A line chart: lines of values at x = 0, 1, 2, ..., with a scale up the
- * side, labels along the bottom, and a legend of the lines.
+ * side, labels along the bottom, and a legend of the lines. If the chart
+ * has a label for an x, hovering marks the x under the mouse, and the
+ * legend shows the lines' values there.
  */
 
 #pragma once
 
 #include <format>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +54,16 @@ struct LineChart : public Widget {
     // not from 0.
     std::vector<double> steps { };
 
+    // The x marked by hovering, or by whoever owns the chart. It stays when
+    // the mouse leaves: the owner clears it.
+    std::optional<size_t> mark { };
+    // An x's label in the legend, "Tue 12 Mar". Without it there's no hover.
+    std::function<std::string(size_t)> x_label { };
+    // A value at the mark in the legend; format_value if not set.
+    FormatValue                 legend_value { };
+    std::function<void(size_t)> on_mark { }; // When hovering moves the mark
+    Color                       mark_color { GOLD };
+
     // Room for the scale on the left and the labels at the bottom, which
     // draw() measures. Tests, which have no fonts, set them themselves.
     float scale_width { 0 };
@@ -63,7 +77,15 @@ struct LineChart : public Widget {
     // Where a value's x and y are, in the widget's coordinates.
     [[nodiscard]] float x_at(double x) const;
     [[nodiscard]] float y_at(double value, ChartScale const &scale) const;
+    // The x nearest to `x`, in the widget's coordinates, up to the last
+    // that a line has a value for; none outside the plot or without
+    // `x_label`.
+    [[nodiscard]] std::optional<size_t> x_under(float x) const;
+    // The lines' names; at the mark, the values of the lines that reach
+    // it, followed by its x's label.
+    [[nodiscard]] std::vector<ChartLabel> legend() const;
 
+    void process_input() override;
     void draw() override;
 
 private:

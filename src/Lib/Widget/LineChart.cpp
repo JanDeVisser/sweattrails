@@ -5,6 +5,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 #include <App.h>
@@ -61,6 +62,65 @@ float LineChart::y_at(double value, ChartScale const &s) const
     return plot.y + plot.height - static_cast<float>((value - s.bottom) / (s.top - s.bottom)) * plot.height;
 }
 
+std::optional<size_t> LineChart::x_under(float x) const
+{
+    auto const plot = plot_area();
+    if (!x_label || x_count == 0 || plot.width <= 0 || x < plot.x || x > plot.x + plot.width) {
+        return { };
+    }
+    auto longest = 0uz;
+    for (auto const &line : series) {
+        longest = std::max(longest, line.values.size());
+    }
+    if (longest == 0) {
+        return { };
+    }
+    auto const fraction = (x - plot.x) / plot.width;
+    auto const nearest = static_cast<size_t>(std::lround(fraction * static_cast<float>(x_count - 1)));
+    return std::min(nearest, longest - 1);
+}
+
+std::vector<ChartLabel> LineChart::legend() const
+{
+    std::vector<ChartLabel> ret;
+    if (!mark || !x_label) {
+        for (auto const &line : series) {
+            ret.push_back(ChartLabel { .text = line.label, .color = line.color });
+        }
+        return ret;
+    }
+    auto const &format = legend_value ? legend_value : format_value;
+    for (auto const &line : series) {
+        if (*mark < line.values.size()) {
+            ret.push_back(ChartLabel { .text = std::format("{} {}", line.label, format(line.values[*mark])), .color = line.color });
+        }
+    }
+    ret.push_back(ChartLabel { .text = x_label(*mark), .color = RAYWHITE });
+    return ret;
+}
+
+// Moving over the plot marks the x under the mouse; the labels below it
+// don't.
+void LineChart::process_input()
+{
+    auto const mouse = GetMousePosition();
+    if (!contains(mouse)) {
+        return;
+    }
+    auto const plot = plot_area();
+    auto const y = mouse.y - viewport.y;
+    if (y < plot.y || y > plot.y + plot.height) {
+        return;
+    }
+    auto const x = x_under(mouse.x - viewport.x);
+    if (x && x != mark) {
+        mark = x;
+        if (on_mark) {
+            on_mark(*x);
+        }
+    }
+}
+
 void LineChart::draw()
 {
     auto const s = scale();
@@ -84,6 +144,11 @@ void LineChart::draw()
             DrawCircleV(Vector2 { viewport.x + x_at(0), viewport.y + y_at(line.values[0], s) }, width, line.color);
         }
     }
+    if (mark && x_label) {
+        auto const plot = plot_area();
+        auto const x = x_at(static_cast<double>(*mark));
+        draw_line_no_normalize(x, plot.y, x, plot.y + plot.height, mark_color);
+    }
     draw_legend();
 }
 
@@ -102,12 +167,20 @@ void LineChart::draw_ticks() const
     }
 }
 
-// The lines' labels in their colours, top left in the plot.
+// The lines' labels in their colours, top left in the plot, or, at the
+// mark, its values on one line, as the activity graph has them.
 void LineChart::draw_legend() const
 {
     auto const plot = plot_area();
     auto const line_height = App::the()->char_size(FontSize::Small).y;
     auto       y = plot.y + ChartMargin;
+    if (mark && x_label) {
+        auto x = plot.x + ChartMargin;
+        for (auto const &label : legend()) {
+            x += render_text(x, y, label.text, FontSize::Small, label.color).x + 2 * ChartMargin;
+        }
+        return;
+    }
     for (auto const &line : series) {
         auto const x = plot.x + ChartMargin;
         draw_rectangle(x, y + line_height / 2 - 1, 2 * ChartMargin, line.bold ? BoldWidth : LineWidth, line.color);
