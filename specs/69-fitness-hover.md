@@ -228,6 +228,11 @@ Pure functions, which tests can reach:
    problem. Fix: clamp x to the shown year's days in `mark_day` and the
    label, or have `x_under` stop there. Test
    `test_year_to_date_mark_in_a_leap_year_before` fails on this.
+   *Resolved*: `mark_day()` keeps the mark within the shown year's days,
+   which covers hovering too, and so the label. At the right edge the
+   legend shows each line's value on the shown year's last day of the
+   year; 2024's line still draws all 366 days. The test now also checks
+   the mark and the legend's date.
 2. Everything else in Version 1 scope checks out: x_under clamping, legend,
    extremes (first of ties), week/month selection, mark kept through
    `refresh_in_place()` and cleared by `refresh()`, no hover on curves.

@@ -947,6 +947,9 @@ bool SummariesScreen::up()
 
 void SummariesScreen::mark_day(size_t x)
 {
+    // A leap year's line before a year that isn't one has a day more:
+    // not into the next year.
+    x = std::min(x, static_cast<size_t>(days_in_year(view.year)) - 1);
     lines->mark = x;
     auto const day = day_of_year(view.year, x);
     if (view.graph == Graph::Fitness) {

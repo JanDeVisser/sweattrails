@@ -1221,6 +1221,9 @@ void test_year_to_date_mark_in_a_leap_year_before()
     CHECK_EQ(screen->lines->x_count, 366uz);
     screen->mark_day(365);
     CHECK(screen->table->selection == 11uz); // December, not January
+    CHECK(screen->lines->mark == 364uz);
+    auto const legend = screen->lines->legend();
+    CHECK_EQ(legend.back().text, "Thu 31 Dec");
 }
 
 // No hover over the power curve.
