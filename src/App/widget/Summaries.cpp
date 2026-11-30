@@ -30,14 +30,23 @@ std::string short_month(chrono::month month)
     return std::string { MonthNames[static_cast<unsigned>(month) - 1] }.substr(0, 3);
 }
 
+}
+
+std::string short_day(chrono::year_month_day day)
+{
+    return std::format("{} {} {}", WeekDayNames[chrono::weekday { chrono::sys_days { day } }.c_encoding()],
+        static_cast<unsigned>(day.day()), short_month(day.month()));
+}
+
+namespace {
+
 // "Mon 3 Mar", "March", "2025".
 std::string period_name(PeriodTotal const &total, Period period)
 {
     auto const &day = total.first_day;
     switch (period) {
     case Period::Week:
-        return std::format("{} {} {}", WeekDayNames[chrono::weekday { chrono::sys_days { day } }.c_encoding()],
-            static_cast<unsigned>(day.day()), short_month(day.month()));
+        return short_day(day);
     case Period::Month:
         return MonthNames[static_cast<unsigned>(day.month()) - 1];
     case Period::Year:
@@ -125,6 +134,33 @@ Color line_color(int years_back)
     default:
         return Fade(LIME, 0.6f);
     }
+}
+
+// The fitness lines' colours, which the highest and lowest use too.
+constexpr Color CtlColor = SKYBLUE;
+Color const     AtlColor = Fade(PINK, 0.7f);
+Color const     TsbColor = Fade(YELLOW, 0.7f);
+
+// A value on the year-to-date lines, in the unit the scale shows, as the
+// table has it: "1234.5 km", "312:10", "12", "4100 m".
+std::string format_display_value(double value, Metric metric)
+{
+    switch (metric) {
+    case Metric::Distance:
+        return format_metric(value * 1000, metric);
+    case Metric::Time:
+        return format_metric(value * 3600, metric);
+    case Metric::Count:
+    case Metric::Ascent:
+        return format_metric(value, metric);
+    }
+    UNREACHABLE();
+}
+
+// The `x`th day of `year`.
+chrono::year_month_day day_of_year(int year, size_t x)
+{
+    return chrono::sys_days { chrono::year { year } / chrono::January / 1 } + chrono::days { static_cast<int>(x) };
 }
 
 char const *unit(Metric metric)
@@ -290,6 +326,68 @@ std::string fitness_heading(std::vector<FitnessDay> const &days, chrono::year_mo
         ret += std::format(" · {} without TSS", without);
     }
     return ret;
+}
+
+std::vector<FitnessDay> fitness_chart_days(std::vector<FitnessDay> const &days, int year, chrono::year_month_day until)
+{
+    std::vector<FitnessDay> ret;
+    if (days.empty()) {
+        return ret;
+    }
+    for (auto day = chrono::sys_days { chrono::year { year } / chrono::January / 1 }; day <= chrono::sys_days { until }; day += chrono::days { 1 }) {
+        auto const ix = fitness_day_at(days, day);
+        ret.push_back(ix ? days[*ix] : FitnessDay { .day = day });
+    }
+    return ret;
+}
+
+std::optional<FitnessExtremes> fitness_extremes(std::vector<FitnessDay> const &chart_days)
+{
+    if (chart_days.empty()) {
+        return { };
+    }
+    // max_element() and min_element() give the first of equals.
+    auto const at = [&chart_days](auto it) { return static_cast<size_t>(it - chart_days.begin()); };
+    return FitnessExtremes {
+        .ctl_high = at(std::ranges::max_element(chart_days, { }, &FitnessDay::ctl)),
+        .ctl_low = at(std::ranges::min_element(chart_days, { }, &FitnessDay::ctl)),
+        .tsb_high = at(std::ranges::max_element(chart_days, { }, &FitnessDay::tsb)),
+        .tsb_low = at(std::ranges::min_element(chart_days, { }, &FitnessDay::tsb)),
+    };
+}
+
+std::vector<TextSpan> fitness_extremes_spans(std::vector<FitnessDay> const &chart_days, FitnessExtremes const &extremes,
+    std::function<void(size_t)> const &on_click)
+{
+    auto const extreme = [&](char const *which, size_t ix, float64 FitnessDay::*value) {
+        auto const &day = chart_days[ix];
+        return TextSpan {
+            .text = std::format("{} {} {}", which, std::llround(day.*value), short_day(day.day)),
+            .on_click = [on_click, ix] { on_click(ix); },
+        };
+    };
+    return {
+        TextSpan { .text = "CTL ", .color = CtlColor },
+        extreme("high", extremes.ctl_high, &FitnessDay::ctl),
+        TextSpan { .text = " · " },
+        extreme("low", extremes.ctl_low, &FitnessDay::ctl),
+        TextSpan { .text = "    TSB ", .color = TsbColor },
+        extreme("high", extremes.tsb_high, &FitnessDay::tsb),
+        TextSpan { .text = " · " },
+        extreme("low", extremes.tsb_low, &FitnessDay::tsb),
+    };
+}
+
+std::optional<size_t> fitness_week_row(std::vector<FitnessWeek> const &weeks, chrono::year_month_day day)
+{
+    auto const week = std::ranges::find_if(weeks, [day](FitnessWeek const &w) {
+        auto const monday = chrono::sys_days { w.monday };
+        return chrono::sys_days { day } >= monday && chrono::sys_days { day } < monday + chrono::days { 7 };
+    });
+    if (week == weeks.end()) {
+        return { };
+    }
+    return static_cast<size_t>(week - weeks.begin());
 }
 
 std::vector<TableColumn> fitness_columns(bool has_thresholds)
@@ -650,6 +748,8 @@ void SummariesScreen::initialize()
 {
     heading = add_widget<Label>("");
     heading->size = FontSize::Large;
+    extremes = add_widget<LinkLine>();
+    extremes->policy = SizePolicy::Hide;
     keys = add_widget<Label>(summaries_keys(Graph::Bars), LIGHTGRAY);
     keys->size = FontSize::Small;
     chart = add_widget<BarChart>();
@@ -663,6 +763,9 @@ void SummariesScreen::initialize()
     };
     lines = add_widget<LineChart>();
     lines->policy = SizePolicy::Hide;
+    lines->on_mark = [this](size_t x) {
+        mark_day(x);
+    };
     table = add_widget<Table>(TableRows);
     table->on_click = [this](size_t row) {
         table->select(row);
@@ -842,6 +945,18 @@ bool SummariesScreen::up()
     return true;
 }
 
+void SummariesScreen::mark_day(size_t x)
+{
+    lines->mark = x;
+    auto const day = day_of_year(view.year, x);
+    if (view.graph == Graph::Fitness) {
+        // The days before the year's first Monday are in last year's week.
+        table->select(fitness_week_row(weeks, day));
+    } else if (view.graph == Graph::YearToDate) {
+        table->select(static_cast<unsigned>(day.month()) - 1);
+    }
+}
+
 void SummariesScreen::set_span()
 {
     view.fitness_years = fitness_years(summaries, static_cast<int>(today.year()));
@@ -873,10 +988,15 @@ void SummariesScreen::refresh_in_place()
     std::optional<chrono::year_month_day> selected_period { };
     auto const                            bars = view.graph == Graph::Bars;
     auto const                            total_selected = bars && selection && *selection >= totals.size();
+    auto const                            mark = lines->mark;
     if (bars && selection && !total_selected) {
         selected_period = totals[*selection].first_day;
     }
     refresh();
+    // The same day stays marked, if the lines still reach it.
+    if (mark && std::ranges::any_of(lines->series, [&mark](ChartSeries const &line) { return *mark < line.values.size(); })) {
+        lines->mark = mark;
+    }
     table->scroll.top_line = top_line;
     table->scroll.clamp();
     if (!bars) {
@@ -889,7 +1009,28 @@ void SummariesScreen::refresh_in_place()
     }
 }
 
+// A new graph, year or sport: nothing marked.
 void SummariesScreen::refresh()
+{
+    lines->mark.reset();
+    lines->x_label = { };
+    lines->legend_value = { };
+    extremes->set_spans({ });
+    weeks.clear();
+    refresh_graph();
+    // Which of the bars, the lines and the extremes are on show, now that
+    // it's known whether there are extremes.
+    auto const bars = view.graph == Graph::Bars;
+    auto const extremes_policy = extremes->spans.empty() ? SizePolicy::Hide : SizePolicy::Characters;
+    if (chart->policy != (bars ? SizePolicy::Stretch : SizePolicy::Hide) || extremes->policy != extremes_policy) {
+        chart->policy = bars ? SizePolicy::Stretch : SizePolicy::Hide;
+        lines->policy = bars ? SizePolicy::Hide : SizePolicy::Stretch;
+        extremes->policy = extremes_policy;
+        resize();
+    }
+}
+
+void SummariesScreen::refresh_graph()
 {
     heading->text = volume_heading(view);
     keys->text = summaries_keys(view.graph);
@@ -898,14 +1039,7 @@ void SummariesScreen::refresh()
         return std::format("{:g}{}", value, suffix);
     };
     auto const min_step = view.metric == Metric::Count ? 1.0 : 0.0;
-    auto const policy = [](bool shown) { return shown ? SizePolicy::Stretch : SizePolicy::Hide; };
-    auto const bars = view.graph == Graph::Bars;
-    if (chart->policy != policy(bars)) {
-        chart->policy = policy(bars);
-        lines->policy = policy(!bars);
-        resize();
-    }
-    if (!bars) {
+    if (view.graph != Graph::Bars) {
         totals.clear();
         chart->set_bars({ });
     }
@@ -968,6 +1102,9 @@ void SummariesScreen::refresh_lines()
         lines->x_count = std::max(lines->x_count, line.values.size());
     }
     lines->ticks = month_ticks(view.year);
+    // By day of the shown year, on each year's line.
+    lines->x_label = [year = view.year](size_t x) { return short_day(day_of_year(year, x)); };
+    lines->legend_value = [metric = view.metric](double value) { return format_display_value(value, metric); };
     table->set_rows(year_to_date_columns(view.year), year_to_date_rows(year_to_date_months(year_values, before_values, view.year), view.metric));
 }
 
@@ -985,26 +1122,29 @@ void SummariesScreen::refresh_fitness()
     auto const days = has_thresholds ? fitness_days(summaries, thresholds, last_week_until) : std::vector<FitnessDay> { };
     heading->text = fitness_heading(days, until, without_stress(summaries, thresholds, view.year), has_thresholds, thresholds_error);
     lines->series = {
-        ChartSeries { .label = "CTL", .color = SKYBLUE, .bold = true },
-        ChartSeries { .label = "ATL", .color = Fade(PINK, 0.7f) },
-        ChartSeries { .label = "TSB", .color = Fade(YELLOW, 0.7f) },
+        ChartSeries { .label = "CTL", .color = CtlColor, .bold = true },
+        ChartSeries { .label = "ATL", .color = AtlColor },
+        ChartSeries { .label = "TSB", .color = TsbColor },
     };
-    if (!days.empty()) {
-        // The days of the year before the first activity, at 0.
-        for (auto day = chrono::sys_days { chrono::year { view.year } / chrono::January / 1 }; day <= until; day += chrono::days { 1 }) {
-            auto const ix = fitness_day_at(days, day);
-            auto const values = ix ? days[*ix] : FitnessDay { };
-            lines->series[0].values.push_back(values.ctl);
-            lines->series[1].values.push_back(values.atl);
-            lines->series[2].values.push_back(values.tsb);
-        }
+    auto const chart_days = fitness_chart_days(days, view.year, until);
+    for (auto const &day : chart_days) {
+        lines->series[0].values.push_back(day.ctl);
+        lines->series[1].values.push_back(day.atl);
+        lines->series[2].values.push_back(day.tsb);
     }
-    if (lines->series[0].values.empty()) {
+    if (chart_days.empty()) {
         lines->series.clear();
+    }
+    if (auto const highs_and_lows = fitness_extremes(chart_days); highs_and_lows) {
+        extremes->set_spans(fitness_extremes_spans(chart_days, *highs_and_lows, [this](size_t x) { mark_day(x); }));
     }
     lines->x_count = static_cast<size_t>(days_in_year(view.year));
     lines->ticks = month_ticks(view.year);
-    table->set_rows(fitness_columns(has_thresholds), fitness_rows(fitness_weeks(days, view.year), has_thresholds));
+    lines->x_label = [year = view.year](size_t x) { return short_day(day_of_year(year, x)); };
+    // Rounded, as in the heading.
+    lines->legend_value = [](double value) { return std::format("{}", std::llround(value)); };
+    weeks = fitness_weeks(days, view.year);
+    table->set_rows(fitness_columns(has_thresholds), fitness_rows(weeks, has_thresholds));
 }
 
 }

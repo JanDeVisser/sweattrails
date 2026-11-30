@@ -166,11 +166,11 @@ Pure functions, which tests can reach:
   screen fills in its `on_click`.
 - `short_day(ymd)` gives "Tue 12 Mar". It is factored out of
   `period_name()`, which already formats a week that way.
-- `fitness_week_row(weeks, day)` and the year-to-date month row
-  (month − 1, if that row is there) say which table row a marked day is
-  in. Days before the year's first Monday have no week row, and neither
-  do the months past today in the year-to-date table. For those days the
-  selection is cleared, so the table doesn't point at a different period.
+- `fitness_week_row(weeks, day)` says which week row a marked day is
+  in. Days before the year's first Monday have no week row: for those
+  the selection is cleared, so the table doesn't point at a different
+  period. The year-to-date table always has the twelve months, so its
+  row is the month's, past today too.
 
 `SummariesScreen`:
 
@@ -181,7 +181,10 @@ Pure functions, which tests can reach:
 - `lines->x_label` is set for the fitness and year-to-date views and
   cleared for the curves. The year-to-date view's x is a day of the shown
   year, so a mark is at the same day on each line.
-- `refresh()` clears the mark. Going to another year, switching views or
+- `refresh()` clears the mark, the x label and the extremes, and
+  decides at its end which of the bars, the lines and the extremes line
+  are shown, now that it's known whether there are extremes. The old
+  body is `refresh_graph()`. Going to another year, switching views or
   switching sport all go through `refresh()`. `refresh_in_place()`, which
   runs after each chunk of the summaries job and on D/T/N/A, keeps the
   mark, as it keeps the table's selection.

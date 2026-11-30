@@ -23,6 +23,7 @@
 
 #include <BarChart.h>
 #include <LineChart.h>
+#include <LinkLine.h>
 #include <Table.h>
 #include <Widget.h>
 
@@ -90,6 +91,34 @@ struct SummaryView {
 // its end; without thresholds, how to set them.
 [[nodiscard]] std::vector<TableColumn> fitness_columns(bool has_thresholds);
 [[nodiscard]] std::vector<TableRow>    fitness_rows(std::vector<FitnessWeek> const &weeks, bool has_thresholds);
+
+// "Tue 12 Mar".
+[[nodiscard]] std::string short_day(std::chrono::year_month_day day);
+
+// The fitness chart's days, from New Year to `until`, of `days`: those
+// before the first activity at 0, as the chart draws them. None without
+// any days.
+[[nodiscard]] std::vector<FitnessDay> fitness_chart_days(std::vector<FitnessDay> const &days, int year, std::chrono::year_month_day until);
+
+// Which of the chart's days had the highest and lowest CTL and TSB: the
+// first of them, if more than one did.
+struct FitnessExtremes {
+    size_t ctl_high { 0 };
+    size_t ctl_low { 0 };
+    size_t tsb_high { 0 };
+    size_t tsb_low { 0 };
+};
+
+[[nodiscard]] std::optional<FitnessExtremes> fitness_extremes(std::vector<FitnessDay> const &chart_days);
+
+// "CTL high 85 Tue 12 Mar · low 40 Sun 5 Jan    TSB high 18 Mon 2 Jun ·
+// low -32 Fri 7 Feb". Clicking a high or a low calls `on_click` with its
+// day's index among the chart's days.
+[[nodiscard]] std::vector<TextSpan> fitness_extremes_spans(std::vector<FitnessDay> const &chart_days, FitnessExtremes const &extremes,
+    std::function<void(size_t)> const &on_click);
+
+// The row of the week `day` is in, among `weeks`, if it's there.
+[[nodiscard]] std::optional<size_t> fitness_week_row(std::vector<FitnessWeek> const &weeks, std::chrono::year_month_day day);
 
 // The year-to-date table's: a row per month, with the totals so far in
 // the year and the year before, and the difference, signed.
@@ -182,6 +211,7 @@ struct SummariesScreen : public Layout {
     std::string                 thresholds_error { }; // Why the settings' can't be read
     std::chrono::year_month_day today { };
     std::shared_ptr<Label>      heading;
+    std::shared_ptr<LinkLine>   extremes; // The fitness's highest and lowest CTL and TSB
     std::shared_ptr<Label>      keys;
     std::shared_ptr<BarChart>   chart;
     std::shared_ptr<LineChart>  lines;
@@ -197,6 +227,8 @@ struct SummariesScreen : public Layout {
     std::map<std::string, std::string>                  ride_names { };
     // The summary of each of the curve table's rows, for Enter.
     std::vector<size_t> curve_rides { };
+    // The fitness table's weeks, to select the marked day's.
+    std::vector<FitnessWeek> weeks { };
 
     explicit SummariesScreen(pWidget const &parent);
     void initialize() override;
@@ -227,10 +259,15 @@ struct SummariesScreen : public Layout {
     // Backspace and Esc: back up to the view drilled down from. False at
     // the top.
     bool up();
+    // Hovering over the fitness or the year-to-date lines, or clicking a
+    // highest or lowest: marks the `x`th day of the year, and selects its
+    // week or month in the table.
+    void mark_day(size_t x);
 
 private:
     void               refresh();
     void               refresh_in_place();
+    void               refresh_graph();
     void               refresh_lines();
     void               refresh_fitness();
     void               refresh_power();
