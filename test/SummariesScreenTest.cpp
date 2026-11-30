@@ -536,6 +536,53 @@ void test_go_to_the_curves()
     CHECK(screen->view.curve_end == Today);
 }
 
+// shows() is what go_to() would leave as it is: the graph, on the sport if
+// given, and for the bars at the top.
+void test_shows()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    CHECK(screen->shows(Graph::Bars));
+    CHECK(screen->shows(Graph::Bars, VolumeSport::Cycling));
+    CHECK(!screen->shows(Graph::Bars, VolumeSport::Running));
+    CHECK(!screen->shows(Graph::YearToDate));
+    CHECK(!screen->shows(Graph::Curve));
+    screen->go_to(Graph::Curve, VolumeSport::Cycling);
+    CHECK(screen->shows(Graph::Curve));
+    CHECK(screen->shows(Graph::Curve, VolumeSport::Cycling));
+    CHECK(!screen->shows(Graph::Curve, VolumeSport::Running));
+    CHECK(!screen->shows(Graph::Bars));
+    screen->go_to(Graph::Bars);
+    screen->set_period(Period::Year);
+    screen->table->select(0);
+    screen->drill();
+    CHECK(!screen->shows(Graph::Bars));
+    CHECK(!screen->trail.empty());
+    // Another graph leaves the drill-down too.
+    screen->go_to(Graph::Fitness);
+    CHECK(screen->trail.empty());
+    CHECK(screen->shows(Graph::Fitness));
+}
+
+// Totals while drilled down, after Left moved the year: back up, the
+// year kept.
+void test_go_to_the_top_after_stepping()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->set_period(Period::Year);
+    screen->table->select(1); // 2024
+    screen->drill();
+    CHECK(screen->view.period == Period::Month);
+    screen->step_year(-1);
+    auto const year = screen->view.year;
+    screen->go_to(Graph::Bars);
+    CHECK(screen->shows(Graph::Bars));
+    CHECK(screen->view.period == Period::Year);
+    CHECK_EQ(screen->view.year, year);
+    CHECK(screen->table->selection.has_value());
+}
+
 // Starting from the weeks: a week drills to its ride; a month from the
 // months view to its weeks, and back up to the months.
 void test_drill_from_weeks_and_months()
@@ -2125,5 +2172,7 @@ int main()
     test_go_to();
     test_go_to_the_top_of_the_bars();
     test_go_to_the_curves();
+    test_shows();
+    test_go_to_the_top_after_stepping();
     return Test::test_result();
 }

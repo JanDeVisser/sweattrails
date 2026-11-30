@@ -206,4 +206,17 @@ No new files, types or dependencies.
 
 ## Review notes
 
-*Filled in by the Reviewer.*
+1. (Missing test, added) `shows()` had no test of its own: the sport
+   argument, the curve on the other sport, drilled-down bars, and
+   `go_to()` another graph while drilled down clearing the trail. Added
+   `test_shows`.
+2. (Missing test, added) Totals while drilled down after Left or Right
+   moved the year: backs up with the year kept. Added
+   `test_go_to_the_top_after_stepping`.
+3. (Suggestion) The SweatTrails wiring (`menu_items` greying,
+   `show_summary` from Gear or the activity, `st-gear-list` not
+   toggling) is untested, as the spec says. I read it against the spec
+   and found no discrepancy: the greyed states, the sport for Best power
+   and Best pace, and opening as Ctrl+T does all match.
+
+No bugs found. The full test run passes.
