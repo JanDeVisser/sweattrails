@@ -690,7 +690,7 @@ The worlds, their images and where each lies, are in
 move them: a world whose image doesn't download stays on OpenStreetMap,
 and a new world, or a new image, is an edit to that file (and
 `ninja -C build install`). Zwift's images of France, the Makuri
-Islands and Scotland have north to the right: `"turn": "ccw"` turns such an image
+Islands, Paris and Scotland have north to the right: `"turn": "ccw"` turns such an image
 north up before it's cut.
 
 ## Garmin Connect
