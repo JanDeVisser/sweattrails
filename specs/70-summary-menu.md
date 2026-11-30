@@ -1,6 +1,6 @@
 # Summary screens in the menu
 
-Status: In review
+Status: Done
 
 <!--
 Status is one of:
