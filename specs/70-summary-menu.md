@@ -1,6 +1,6 @@
 # Summary screens in the menu
 
-Status: In progress, on branch feature/70-summary-menu
+Status: In review
 
 <!--
 Status is one of:
@@ -177,7 +177,7 @@ Next to the toggles, in `src/App/widget/Summaries.h`:
   handler calling `show_summary(sweattrails, graph, sport)`, which opens
   the totals if needed and then `go_to()`s.
 - `st-gear-list` no longer toggles: on the Gear screen it does nothing.
-- `SweatTrails::menu_items()` builds the eight items; each one's
+- `menu_items(sweattrails)`, next to the commands, builds the eight items; each one's
   `enabled` is `!showing_activity()`, `!showing_gear()`, or
   `!(showing_summaries() && summaries_screen->shows(...))`. The actions
   submit the tasks above.
