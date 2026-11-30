@@ -1211,6 +1211,18 @@ void test_year_to_date_mark()
     CHECK_EQ(hours.front().text, "2025 3:01");
 }
 
+// The 2024 line has a 29th of February, so it has 366 days; the 2026 chart's
+// last x is still the 31st of December, not New Year's Day of 2027.
+void test_year_to_date_mark_in_a_leap_year_before()
+{
+    Test::ScopedTestApp app;
+    auto                screen = make_screen();
+    screen->toggle_lines();
+    CHECK_EQ(screen->lines->x_count, 366uz);
+    screen->mark_day(365);
+    CHECK(screen->table->selection == 11uz); // December, not January
+}
+
 // No hover over the power curve.
 void test_no_mark_on_the_curve()
 {
@@ -2037,6 +2049,7 @@ int main()
     test_fitness_extremes_without_thresholds();
     test_new_summaries_keep_the_mark();
     test_year_to_date_mark();
+    test_year_to_date_mark_in_a_leap_year_before();
     test_no_mark_on_the_curve();
     return Test::test_result();
 }
