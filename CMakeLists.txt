@@ -219,6 +219,8 @@ add_library(
         src/Lib/Widget/Chart.cpp
         src/Lib/Widget/LineChart.h
         src/Lib/Widget/LineChart.cpp
+        src/Lib/Widget/LinkLine.h
+        src/Lib/Widget/LinkLine.cpp
         src/Lib/Widget/ClipShader.h
         src/Lib/Widget/ClipShader.cpp
         src/Lib/Widget/CommandPalette.h
@@ -446,6 +448,7 @@ sweattrails_test(table_test test/TableTest.cpp)
 sweattrails_test(tab_strip_test test/TabStripTest.cpp)
 sweattrails_test(bar_chart_test test/BarChartTest.cpp)
 sweattrails_test(line_chart_test test/LineChartTest.cpp)
+sweattrails_test(link_line_test test/LinkLineTest.cpp)
 sweattrails_test(text_line_test test/TextLineTest.cpp)
 sweattrails_test(status_bar_test test/StatusBarTest.cpp)
 sweattrails_test(top_bar_test test/TopBarTest.cpp)
