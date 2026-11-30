@@ -111,8 +111,8 @@ void TopBar::handle_input(ScrollInput const &input)
     button_hovered = false;
     crumb_hovered.reset();
     if (!crumb) {
-        if (!menu.empty()) {
-            popup_menu(menu_point(), menu);
+        if (auto const items = menu ? menu() : std::vector<MenuItem> { }; !items.empty()) {
+            popup_menu(menu_point(), items);
         }
     } else if (on_crumb) {
         on_crumb(*crumb);

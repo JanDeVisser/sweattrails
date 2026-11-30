@@ -23,8 +23,10 @@
 namespace ST {
 
 struct TopBar : public Widget {
-    std::vector<MenuItem>    menu { };  // What the button opens
-    std::vector<std::string> trail { }; // Shown separated by "›"
+    // What the button opens, made on each click, so that the items can
+    // say what's possible then.
+    std::function<std::vector<MenuItem>()> menu { };
+    std::vector<std::string>               trail { }; // Shown separated by "›"
     // A click on a crumb, by its index in the trail.
     std::function<void(size_t)> on_crumb { };
     // Where draw() drew the button and the crumbs, in screen coordinates.

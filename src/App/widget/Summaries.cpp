@@ -836,6 +836,35 @@ void SummariesScreen::toggle_curve()
     show_graph(view.graph == Graph::Curve ? Graph::Bars : Graph::Curve);
 }
 
+void SummariesScreen::go_to(Graph graph, std::optional<VolumeSport> sport)
+{
+    if (shows(graph, sport)) {
+        return;
+    }
+    if (graph != view.graph) {
+        // The curve's window as P opens it; from the other sport's curve
+        // it stays, as with R and C.
+        if (graph == Graph::Curve) {
+            view.curve_end = today;
+        }
+        if (sport) {
+            view.sport = *sport;
+        }
+        show_graph(graph);
+        return;
+    }
+    if (sport && *sport != view.sport) {
+        set_sport(*sport);
+    }
+    // As Backspace would, so that the period drilled into is selected.
+    while (up()) { }
+}
+
+bool SummariesScreen::shows(Graph graph, std::optional<VolumeSport> sport) const
+{
+    return view.graph == graph && trail.empty() && (!sport || view.sport == *sport);
+}
+
 // At the top. Leaving the fitness, whose years are those of any sport,
 // the year goes back among the sport's.
 void SummariesScreen::show_graph(Graph graph)
