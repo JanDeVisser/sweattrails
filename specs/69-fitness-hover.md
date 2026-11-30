@@ -1,6 +1,6 @@
 # Hovering over the fitness chart, and its highest and lowest CTL and TSB
 
-Status: In review
+Status: Done
 
 <!--
 Status is one of:
