@@ -1,6 +1,6 @@
 # Hovering over the fitness chart, and its highest and lowest CTL and TSB
 
-Status: In progress, on branch feature/69-fitness-hover
+Status: In review
 
 <!--
 Status is one of:
