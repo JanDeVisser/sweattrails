@@ -174,18 +174,20 @@ struct BackupRun {
     bool                     automatic { false };
 
     // The destination being backed up, from its first step: its folder,
-    // what to do there, the next file to copy, and the files copied.
+    // what to do there, the next file to remove and to copy, and the files
+    // copied.
     size_t                  next { 0 };
     std::optional<fs::path> folder { };
     MirrorPlan              plan { };
+    size_t                  next_remove { 0 };
     size_t                  next_copy { 0 };
     size_t                  copied { 0 };
 
     std::vector<DestinationReport> reports { };
 
     [[nodiscard]] bool done() const { return next >= destinations.size(); }
-    // Starts the next destination, or copies up to `budget` files to it,
-    // or finishes it. `now` is a Unix time.
+    // Starts the next destination, or removes and copies up to `budget`
+    // files there, or finishes it. `now` is a Unix time.
     void step(size_t budget, i64 now);
 };
 

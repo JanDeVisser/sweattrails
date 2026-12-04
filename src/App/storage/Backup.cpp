@@ -546,6 +546,7 @@ void end_destination(BackupRun &run, DestinationReport report)
     run.reports.push_back(std::move(report));
     run.folder.reset();
     run.plan = { };
+    run.next_remove = 0;
     run.next_copy = 0;
     run.copied = 0;
     ++run.next;
@@ -586,12 +587,6 @@ void start_destination(BackupRun &run, i64 now)
     if (auto const marked = mark_started(*folder); !marked) {
         return fail(std::format("Can't write {}: {}", BackupMarker, marked.error().to_string()));
     }
-    // Removed first, to make room for the copies.
-    for (auto const &relative : run.plan.remove) {
-        if (auto const removed = remove_from(*folder, relative); !removed) {
-            return fail(removed.error().to_string());
-        }
-    }
     run.folder = *folder;
 }
 
@@ -623,7 +618,15 @@ void BackupRun::step(size_t budget, i64 now)
         start_destination(*this, now);
         return;
     }
-    for (auto n = 0uz; n < budget && next_copy < plan.copy.size(); ++n, ++next_copy) {
+    auto n = 0uz;
+    // Removed first, to make room for the copies.
+    for (; n < budget && next_remove < plan.remove.size(); ++n, ++next_remove) {
+        if (auto const removed = remove_from(*folder, plan.remove[next_remove]); !removed) {
+            end_destination(*this, { .name = destination_name(destinations[next]), .error = removed.error().to_string() });
+            return;
+        }
+    }
+    for (; n < budget && next_copy < plan.copy.size(); ++n, ++next_copy) {
         auto const &relative = plan.copy[next_copy];
         auto const  copied_one = copy_into(source_of(sources, relative).value(), *folder / relative);
         if (!copied_one) {
@@ -632,7 +635,7 @@ void BackupRun::step(size_t budget, i64 now)
         }
         copied += *copied_one ? 1 : 0;
     }
-    if (next_copy == plan.copy.size()) {
+    if (next_remove == plan.remove.size() && next_copy == plan.copy.size()) {
         finish_destination(*this, now);
     }
 }

@@ -450,6 +450,30 @@ void test_unreadable_source_doesnt_wipe_the_backup()
     CHECK_EQ(read(f.folder() / "activity" / "2026" / "01" / "run.fit"), "fit");
 }
 
+// Removing counts against a step's budget, as copying does, so that a
+// backup after deleting many activities doesn't hold up the other jobs.
+void test_removals_are_chunked()
+{
+    Fixture f;
+    for (auto i = 0; i < 5; ++i) {
+        write(f.sources.data / "deleted" / std::format("{}.fit", i), "deleted");
+    }
+    auto first = f.run();
+    finish(first);
+    for (auto i = 0; i < 5; ++i) {
+        fs::remove(f.sources.data / "deleted" / std::format("{}.fit", i));
+    }
+    auto again = f.run();
+    again.step(2, 1'800'000'000); // Plans
+    CHECK_EQ(again.plan.remove.size(), 5uz);
+    again.step(2, 1'800'000'000);
+    CHECK_EQ(again.next_remove, 2uz);
+    CHECK(fs::exists(f.folder() / "deleted" / "4.fit"));
+    finish(again);
+    CHECK(!fs::exists(f.folder() / "deleted" / "4.fit"));
+    CHECK_EQ(again.reports.front().removed, 5uz);
+}
+
 // A part of the store that can't be looked at isn't taken for gone.
 void test_unseen_source_doesnt_wipe_the_backup()
 {
@@ -551,6 +575,7 @@ int main()
     test_unreadable_source_doesnt_wipe_the_backup();
     test_marker_from_the_future_doesnt_silence_the_backup();
     test_unseen_source_doesnt_wipe_the_backup();
+    test_removals_are_chunked();
     test_store_without_activities_doesnt_wipe_the_backup();
     test_cut_off_backup_carries_on();
     test_foreign_folder_is_left_alone();
