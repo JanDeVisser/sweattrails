@@ -378,6 +378,115 @@ void test_failed_copy_keeps_the_marker()
     fs::permissions(activity, fs::perms::owner_write, fs::perm_options::add);
 }
 
+// The store changes between the chunks of a backup: a file that went since
+// the plan was made is passed over, and the next backup catches up.
+void test_store_changes_between_chunks()
+{
+    Fixture f;
+    auto    run = f.run();
+    run.step(1, 1'800'000'000); // Plans, and removes
+    CHECK(run.folder.has_value());
+    fs::remove(f.sources.data / "activity" / "2026" / "01" / "run.fit");
+    write(f.sources.data / "activity" / "added.fit", "added");
+    finish(run);
+    CHECK(run.reports.front().error.empty());
+    CHECK(!fs::exists(f.folder() / "activity" / "2026" / "01" / "run.fit"));
+    CHECK(!fs::exists(f.folder() / "activity" / "added.fit"));
+    CHECK_EQ(run.reports.front().copied, 5uz);
+
+    auto again = f.run();
+    finish(again);
+    CHECK_EQ(read(f.folder() / "activity" / "added.fit"), "added");
+    CHECK_EQ(again.reports.front().copied, 1uz);
+}
+
+// The mirror removes only inside the machine's folder, whatever's in it.
+void test_mirror_stays_in_the_machines_folder()
+{
+    Fixture f;
+    auto    first = f.run();
+    finish(first);
+    // A neighbor's backup, and a link out of the folder.
+    auto const neighbor = f.destination / "SweatTrails Backup" / "Other Mac";
+    write(neighbor / "activity" / "theirs.fit", "theirs");
+    write(neighbor / BackupMarker, "{}");
+    write(f.destination / "Documents" / "important.txt", "important");
+    std::error_code ec { };
+    fs::create_symlink(f.destination / "Documents", f.folder() / "activity" / "link", ec);
+    fs::create_symlink(f.destination / "Documents" / "important.txt", f.folder() / "deleted" / "link.txt", ec);
+    // Everything's gone from the sources.
+    fs::remove_all(f.sources.data / "activity");
+    fs::remove_all(f.sources.data / "deleted");
+
+    auto again = f.run();
+    finish(again);
+    CHECK_EQ(read(neighbor / "activity" / "theirs.fit"), "theirs");
+    CHECK_EQ(read(f.destination / "Documents" / "important.txt"), "important");
+    CHECK(fs::exists(neighbor / BackupMarker));
+
+    // A computer's name can't climb out of its place.
+    CHECK_EQ(folder_safe(".."), "Computer");
+    CHECK_EQ(folder_safe("../x"), "-x");
+    CHECK(machine_folder(f.destination, folder_safe("../..")).string().starts_with((f.destination / "SweatTrails Backup").string()));
+}
+
+// A backup that can't see a part of the store mustn't take that part for
+// gone, and remove its copy.
+void test_unreadable_source_doesnt_wipe_the_backup()
+{
+    Fixture f;
+    auto    first = f.run();
+    finish(first);
+    auto const activity = f.sources.data / "activity";
+    fs::permissions(activity, fs::perms::owner_all, fs::perm_options::remove);
+
+    auto again = f.run();
+    finish(again);
+    fs::permissions(activity, fs::perms::owner_all, fs::perm_options::add);
+    CHECK_EQ(read(f.folder() / "activity" / "2026" / "01" / "run.fit"), "fit");
+}
+
+// A clock that was wrong once leaves a time in the future in the marker.
+void test_marker_from_the_future_doesnt_silence_the_backup()
+{
+    Fixture f;
+    auto    first = f.run();
+    finish(first, 1'800'000'000 + 365 * BackupInterval);
+    auto again = f.run(true);
+    finish(again, 1'800'000'000 + BackupInterval);
+    CHECK(!again.reports.front().fresh);
+}
+
+// A backup cut off before it finished, of a destination that had a finished
+// one less than a day ago, is carried on by the next automatic backup.
+void test_cut_off_backup_carries_on()
+{
+    Fixture f;
+    auto    first = f.run(true);
+    finish(first, 1'800'000'000);
+    write(f.sources.data / "activity" / "new.fit", "new");
+    auto cut = f.run(false);
+    cut.step(1, 1'800'000'100);
+    CHECK(cut.folder.has_value());
+    // Quit here: the run isn't finished.
+    auto next = f.run(true);
+    finish(next, 1'800'000'200);
+    CHECK_EQ(read(f.folder() / "activity" / "new.fit"), "new");
+}
+
+// A destination that can't be claimed isn't written to, and nothing is
+// removed from it.
+void test_foreign_folder_is_left_alone()
+{
+    Fixture f;
+    write(f.folder() / "taxes.pdf", "taxes");
+    auto run = f.run();
+    finish(run);
+    CHECK(!run.reports.front().error.empty());
+    CHECK_EQ(read(f.folder() / "taxes.pdf"), "taxes");
+    CHECK(!fs::exists(f.folder() / BackupMarker));
+}
+
 }
 
 }
@@ -398,5 +507,11 @@ int main()
     test_missing_destination_doesnt_stop_others();
     test_automatic_skips_fresh();
     test_failed_copy_keeps_the_marker();
+    test_store_changes_between_chunks();
+    test_mirror_stays_in_the_machines_folder();
+    test_unreadable_source_doesnt_wipe_the_backup();
+    test_marker_from_the_future_doesnt_silence_the_backup();
+    test_cut_off_backup_carries_on();
+    test_foreign_folder_is_left_alone();
     return test_result();
 }
