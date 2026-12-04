@@ -1,4 +1,4 @@
-# Ambiguous places when asking for activities
+# Places when asking for activities: ambiguous names, and routes
 
 Status: Draft
 
@@ -19,6 +19,11 @@ Claude placed it in Aberdeen, where Jan has never been; Jan lives 100 m
 from Union St in Kitchener, Ontario. Claude gets nothing about the
 user's activities (spec 72's privacy rule), so it can only guess the
 best known place by that name.
+
+Second, asking for activities that go **through** or **along** a place,
+not only those that start near it: "10km along union st in waterloo,
+ontario". Spec 72 matches a place on the start position only, as that's
+all the summaries have.
 
 ## Feature
 
@@ -42,6 +47,23 @@ home, the candidates for elsewhere, and with a home set, Claude is told
 to list the candidate near it. The explanation would name the place it
 chose: "Runs on Union St, Kitchener".
 
+### Through and along a place
+
+Spec 72 would read "10km along union st in waterloo, ontario" as about
+10 km, starting near Union St: not along it. What it would take, as the
+Developer sees it:
+
+1. **A rough track in each summary**: the track simplified to a point
+   every few hundred metres, a few dozen to a few hundred points an
+   activity, a few MB of `summaries.json` for Jan's ~6,000 activities.
+   `SummariesVersion` goes up, so they're built again once. The track
+   stays on the machine: Claude still gets only the question.
+2. **A "passes" condition in the search**: Claude gives the place as a
+   point, or a street as a few points along it, with a width. An
+   activity matches when its track comes within the width of it. For
+   "along", it may have to cover a good part of the street, not just
+   cross it.
+
 ### Version 1 scope
 
 To be decided.
@@ -56,6 +78,13 @@ To be decided.
   the key?
 - What does the explanation say when none of the candidates has
   activities near it?
+- Through and along: how much of a street is "along" it, and is
+  "through" a separate condition from "along", or "near" with the
+  track instead of the start?
+- How rough can the track be, so that a street is matched, and
+  `summaries.json` stays small?
+- Do "near" questions ("runs in Toronto") match on the track too, or
+  still on the start?
 
 ## Architecture
 
