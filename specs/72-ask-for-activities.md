@@ -352,3 +352,20 @@ New: `storage/Search.{h,cpp}`, `Claude.{h,cpp}`,
 
 Tests: the Developer's tests cover the test plan (search, claude, summaries, textline, search_results, input box). I found no untested part that can be tested without a window, so I added none. Full run: 95/95 pass.
 
+
+How each was resolved, with Jan:
+
+1. Kept. `2026-10-21` is the current API version, and `claude-haiku-5-5`
+   the current Haiku, which takes `effort`, as Anthropic's API reference
+   says today. Jan's first try by hand settles it.
+2. Fixed in 8f3e145: an `HttpRequest` carries a stop token, which aborts
+   it, and the asking and the weather's threads pass theirs. http_test
+   checks it.
+3. Fixed in 4ee3e21: the status is cleared before the next question is
+   asked.
+4. Kept, as the spec's reading: OK or Enter reopens the prompt to try
+   again, Escape gives up.
+5. Fixed in e70f586.
+6. Fixed in 030ca59: a leg matches on its own title and the whole's
+   together, so "Muskoka" finds "Muskoka 70.3", and "Muskoka swim" its
+   swim. search_test checks it.
