@@ -3123,14 +3123,16 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
     auto const &answered = std::get<ClaudeAnswered>(data);
     auto const  the = SweatTrails::the();
     the->asking = false;
+    // Before asking the next question: without a key, it isn't asked, and
+    // the status line would keep saying it's asking.
+    if (the->status->message == AskingClaude) {
+        the->set_status("");
+    }
     if (the->ask_next) {
         auto const next = std::move(*the->ask_next);
         the->ask_next.reset();
         ask_for_activities(the, next);
         return;
-    }
-    if (the->status->message == AskingClaude) {
-        the->set_status("");
     }
     if (!answered.result) {
         auto const &error = answered.result.error();
