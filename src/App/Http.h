@@ -25,8 +25,9 @@ constexpr char const UserAgent[] = "SweatTrails/1.0 (+https://github.com/JanDeVi
 struct HttpRequest {
     std::string              method { "GET" };
     std::string              url { };
-    std::vector<std::string> headers { }; // As "Name: value"
-    std::string              body { };    // For a POST
+    std::vector<std::string> headers { };    // As "Name: value"
+    std::string              body { };       // For a POST
+    long                     timeout { 60 }; // Seconds, for all of it
 };
 
 // Any status: a 404 or 500 is a response, not an error.

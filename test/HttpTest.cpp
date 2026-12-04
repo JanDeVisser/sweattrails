@@ -3,8 +3,19 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Tests the HTTP helpers that don't send anything.
+ * Tests the HTTP helpers that don't send anything, and a request's
+ * timeout, to a server on this machine that never answers.
  */
+
+#include <chrono>
+#include <format>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include <Http.h>
 
@@ -60,6 +71,30 @@ void test_header_ignores_case()
     CHECK(!response.header("X-RateLimit-Limit").has_value());
 }
 
+#ifndef _WIN32
+// A server that listens but never answers: the system accepts the
+// connection, and the request waits for a response until its timeout.
+void test_timeout()
+{
+    auto const  server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address { };
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(address);
+    if (server < 0 || bind(server, reinterpret_cast<sockaddr *>(&address), length) != 0 || listen(server, 4) != 0
+        || getsockname(server, reinterpret_cast<sockaddr *>(&address), &length) != 0) {
+        CHECK(false);
+        return;
+    }
+    auto const started = std::chrono::steady_clock::now();
+    auto const response = http_fetch(HttpRequest { .url = std::format("http://127.0.0.1:{}/", ntohs(address.sin_port)), .timeout = 1 });
+    auto const took = std::chrono::steady_clock::now() - started;
+    CHECK(!response.has_value());
+    CHECK(took < std::chrono::seconds { 10 });
+    close(server);
+}
+#endif
+
 }
 
 int main()
@@ -68,5 +103,8 @@ int main()
     test_form_encode();
     test_multipart_encode();
     test_header_ignores_case();
+#ifndef _WIN32
+    test_timeout();
+#endif
     return ST::Test::test_result();
 }
