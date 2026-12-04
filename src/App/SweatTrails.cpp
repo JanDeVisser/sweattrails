@@ -2501,6 +2501,16 @@ void cmd_activity_info(pSweatTrails const &sweattrails, JSONValue const &)
     box->show();
 }
 
+// http_fetch(), giving up when `stop` is requested, so that quitting
+// doesn't wait for the answer.
+HttpFetch stoppable_fetch(std::stop_token const &stop)
+{
+    return [stop](HttpRequest request) {
+        request.stop = stop;
+        return http_fetch(request);
+    };
+}
+
 // Asks Open-Meteo for the weather on the weather's thread, or, while it
 // asks for another, once it's done.
 void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
@@ -2512,7 +2522,7 @@ void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
     sweattrails->getting_weather = true;
     sweattrails->weather_thread = std::jthread {
         [request = std::move(request)](std::stop_token const &stop) {
-            auto weather = fetch_weather(http_fetch, request.points);
+            auto weather = fetch_weather(stoppable_fetch(stop), request.points);
             // The app is quitting, and may be gone already.
             if (stop.stop_requested()) {
                 return;
@@ -2585,7 +2595,7 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
     };
     sweattrails->ask_thread = std::jthread {
         [settings = *settings, asked = std::move(asked)](std::stop_token const &stop) {
-            auto result = ask_claude(http_fetch, settings, asked);
+            auto result = ask_claude(stoppable_fetch(stop), settings, asked);
             // The app is quitting, and may be gone already.
             if (stop.stop_requested()) {
                 return;

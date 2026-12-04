@@ -9,6 +9,8 @@
 
 #include <chrono>
 #include <format>
+#include <optional>
+#include <thread>
 
 #ifndef _WIN32
 #include <arpa/inet.h>
@@ -93,6 +95,33 @@ void test_timeout()
     CHECK(took < std::chrono::seconds { 10 });
     close(server);
 }
+
+// A request to a server that never answers gives up when a stop is
+// requested, long before its timeout: the app is quitting.
+void test_stop()
+{
+    auto const  server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address { };
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(address);
+    if (server < 0 || bind(server, reinterpret_cast<sockaddr *>(&address), length) != 0 || listen(server, 4) != 0
+        || getsockname(server, reinterpret_cast<sockaddr *>(&address), &length) != 0) {
+        CHECK(false);
+        return;
+    }
+    std::optional<bool> answered;
+    auto const          started = std::chrono::steady_clock::now();
+    {
+        std::jthread asking { [&answered, port = ntohs(address.sin_port)](std::stop_token const &stop) {
+            answered = http_fetch(HttpRequest { .url = std::format("http://127.0.0.1:{}/", port), .timeout = 30, .stop = stop }).has_value();
+        } };
+        std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+    } // Requests the stop, and waits for the thread.
+    CHECK(answered == false);
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds { 10 });
+    close(server);
+}
 #endif
 
 }
@@ -105,6 +134,7 @@ int main()
     test_header_ignores_case();
 #ifndef _WIN32
     test_timeout();
+    test_stop();
 #endif
     return ST::Test::test_result();
 }
