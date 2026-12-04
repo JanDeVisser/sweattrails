@@ -472,6 +472,17 @@ MirrorPlan plan_mirror(std::vector<FileState> const &sources, std::vector<FileSt
     return plan;
 }
 
+namespace {
+
+// If `path` is there.
+void make_writable(fs::path const &path)
+{
+    std::error_code ec { };
+    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::add, ec);
+}
+
+}
+
 std::expected<bool, LibCError> copy_into(fs::path const &from, fs::path const &to)
 {
     std::error_code ec { };
@@ -489,6 +500,7 @@ std::expected<bool, LibCError> copy_into(fs::path const &from, fs::path const &t
     }
     auto partial = to;
     partial += PartialSuffix;
+    make_writable(partial);
     fs::copy_file(from, partial, fs::copy_options::overwrite_existing, ec);
     if (ec == std::errc::no_such_file_or_directory && !fs::exists(from)) {
         return false;
@@ -496,6 +508,10 @@ std::expected<bool, LibCError> copy_into(fs::path const &from, fs::path const &t
     if (ec) {
         return std::unexpected(LibCError { "Can't copy {}: {}", from.string(), ec.message() });
     }
+    // copy_file() copies a read-only source's permissions, and Windows
+    // doesn't replace a read-only file: the next backup couldn't.
+    make_writable(partial);
+    make_writable(to);
     if (fs::last_write_time(partial, modified, ec); ec) {
         return std::unexpected(LibCError { "Can't set the time of {}: {}", partial.string(), ec.message() });
     }

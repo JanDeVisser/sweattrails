@@ -474,6 +474,20 @@ void test_removals_are_chunked()
     CHECK_EQ(again.reports.front().removed, 5uz);
 }
 
+// A read-only file's copy can be replaced: Windows doesn't rename over a
+// read-only file.
+void test_read_only_source()
+{
+    Fixture    f;
+    auto const gear = f.sources.data / "gear.json";
+    fs::permissions(gear, fs::perms::owner_write, fs::perm_options::remove);
+    auto first = f.run();
+    finish(first);
+    auto const copy = fs::status(f.folder() / "gear.json").permissions();
+    CHECK((copy & fs::perms::owner_write) != fs::perms::none);
+    fs::permissions(gear, fs::perms::owner_write, fs::perm_options::add);
+}
+
 // A part of the store that can't be looked at isn't taken for gone.
 void test_unseen_source_doesnt_wipe_the_backup()
 {
@@ -576,6 +590,7 @@ int main()
     test_marker_from_the_future_doesnt_silence_the_backup();
     test_unseen_source_doesnt_wipe_the_backup();
     test_removals_are_chunked();
+    test_read_only_source();
     test_store_without_activities_doesnt_wipe_the_backup();
     test_cut_off_backup_carries_on();
     test_foreign_folder_is_left_alone();
