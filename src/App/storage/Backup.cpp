@@ -541,7 +541,9 @@ void start_destination(BackupRun &run, i64 now)
     if (!folder) {
         return fail(folder.error());
     }
-    if (auto const last = last_backup(*folder); run.automatic && last && now - *last < BackupInterval) {
+    // A time in the future is from a clock that was wrong: not fresh, or the
+    // backup would wait for the clock to catch up.
+    if (auto const last = last_backup(*folder); run.automatic && last && *last <= now && now - *last < BackupInterval) {
         return end_destination(run, DestinationReport { .name = name, .fresh = true });
     }
     auto const sources = list_sources(run.sources);
