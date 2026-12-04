@@ -7,10 +7,12 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -61,6 +63,28 @@ std::string_view         lstrip(std::string_view const &s);
 std::string base64url(std::string_view const &bytes);
 // std::vector<std::pair<std::string, std::string>> parse_pairs(std::string const& s, char pair_sep = ';', char name_value_sep = '=');
 // std::string dequote(std::string const& s, char = '"');
+
+// Whether each word of `search` is in `text`, in any order,
+// case-insensitively: "garmin down" is in "Download from Garmin Connect".
+// The command palette's search, and the list boxes'.
+inline bool matches_words(std::string_view text, std::string_view search)
+{
+    // Not to_lower(), which would give tolower() a UTF-8 byte as a
+    // negative number.
+    auto const lower = [](std::string_view s) {
+        std::string ret { s };
+        std::ranges::transform(ret, ret.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        return ret;
+    };
+    auto const haystack = lower(text);
+    for (auto const word : std::views::split(search, ' ')) {
+        auto const needle = lower(std::string_view { word.begin(), word.end() });
+        if (!needle.empty() && !haystack.contains(needle)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 inline bool string_compare_ic(std::string_view const &s1, std::string_view const &s2)
 {
