@@ -2988,10 +2988,18 @@ void SweatTrails::notif_backup_done(Notification::Payload const &data)
     auto const &done = std::get<BackupDone>(data);
     auto const  the = SweatTrails::the();
     the->backing_up = false;
-    if (auto const summary = backup_summary(done.reports); !summary.empty()) {
+    auto const problems = backup_problems(done.reports);
+    auto       reports = done.reports;
+    if (done.automatic) {
+        if (problems == the->backup_problems_said) {
+            std::erase_if(reports, [](DestinationReport const &report) { return !report.error.empty(); });
+        }
+        the->backup_problems_said = problems;
+    }
+    if (auto const summary = backup_summary(reports); !summary.empty()) {
         the->set_status(summary);
     }
-    if (auto const problems = backup_problems(done.reports); !done.automatic && !problems.empty()) {
+    if (!done.automatic && !problems.empty()) {
         message_box(problems);
     }
 }

@@ -616,6 +616,9 @@ struct SweatTrails : public Main<Job, Notification> {
     // on the UI thread.
     bool backing_up { false };
     i64  backup_check_at { 0 };
+    // What went wrong in the last automatic backup: the same again, such
+    // as a disk that stays unplugged, isn't said again every hour.
+    std::string backup_problems_said { };
 
     SweatTrails();
     static pSweatTrails the();

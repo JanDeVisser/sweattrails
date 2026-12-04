@@ -559,6 +559,9 @@ std::optional<std::string> losing_activities(std::vector<FileState> const &sourc
 
 void end_destination(BackupRun &run, DestinationReport report)
 {
+    if (!report.error.empty()) {
+        warning(Backup, "Couldn't back up to {}: {}", report.name, report.error);
+    }
     run.reports.push_back(std::move(report));
     run.folder.reset();
     run.plan = { };
