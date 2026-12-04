@@ -322,3 +322,26 @@ directories. The app only schedules it and shows what it says.
 What holds: the mirror's removals only come from listing the machine's folder, with no `..` and symlinks not followed (`test_mirror_stays_in_the_machines_folder` passes: a neighbor's folder and a link to a folder outside survive); `folder_safe` can't produce `..`; a store that changes between chunks is passed over (`test_store_changes_between_chunks` passes); a foreign folder isn't touched. Windows: paths are compared element by element and `~\` is expanded; I can't run it here, so the `ERROR_FILE_NOT_FOUND` mapping in `copy_into`'s `no_such_file_or_directory` check on the Windows toolchain is untested.
 
 Tests added in `test/BackupTest.cpp`: store changes between chunks, the mirror staying in the machine's folder, an unreadable source, a marker from the future (fails), a cut-off backup carried on (fails), a foreign folder left alone.
+
+### Resolution
+
+1. Fixed in d0028cb: a backup marks the marker `"unfinished": true` as it
+   starts, and `last_backup()` gives no time until one finishes. A failed
+   backup is now also tried again at the next hourly check
+   (`test_failed_copy_is_tried_again`).
+2. Fixed in afb3627: a time after now isn't fresh.
+3. Fixed in cb597dc: `list_sources()` fails on any error but not-found,
+   and a store without activities doesn't empty a backup that has them.
+   The message says to remove the backup's activity folder to do that on
+   purpose. Rather than refusing above some share of removals: deleting
+   moves activities to `deleted/`, so a store with none is the telling
+   case.
+4. Kept, with Jan: a same-size edit within 2 seconds of the backup's copy
+   is very rare, and without the tolerance every backup to an exFAT disk
+   would copy everything.
+5. Fixed in 5a61047: every failure is logged, and the automatic backup
+   leaves the failures it said last time off the status line.
+6. Fixed in 64654a3: removals count against a step's budget.
+7. Fixed in 19519e4: the copy, and the one it replaces, are made
+   writable.
+
