@@ -106,6 +106,10 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(CURL)
+# The backup asks the system for the computer's name (storage/Backup.cpp).
+if (APPLE)
+  set(BACKUP_LIBRARIES "-framework SystemConfiguration" "-framework CoreFoundation")
+endif ()
 find_package(ZLIB REQUIRED)
 # The overlay's render reads its frames back with glReadPixels.
 set(OpenGL_GL_PREFERENCE GLVND)
@@ -312,6 +316,7 @@ add_executable(
         src/App/widget/Summaries.cpp
         src/App/widget/Gear.cpp
         src/App/storage/Activity.cpp
+        src/App/storage/Backup.cpp
         src/App/storage/Legs.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Boundaries.cpp
@@ -381,6 +386,7 @@ target_link_libraries(
         ${FREETYPE_LIBRARIES}
         ${CURL_LIBRARIES}
         OpenSSL::SSL
+        ${BACKUP_LIBRARIES}
         m
 )
 
@@ -1097,6 +1103,10 @@ sweattrails_test(
 )
 target_include_directories(delete_test PRIVATE src/App)
 target_link_libraries(delete_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(backup_test test/BackupTest.cpp src/App/storage/Backup.cpp)
+target_include_directories(backup_test PRIVATE src/App)
+target_link_libraries(backup_test PRIVATE ${BACKUP_LIBRARIES})
 
 sweattrails_test(
         stubs_test
