@@ -1,6 +1,6 @@
 # Asking for activities
 
-Status: Ready
+Status: In progress, on branch feature/72-ask-for-activities
 
 <!--
 Status is one of:
@@ -207,11 +207,133 @@ None.
 
 ## Architecture
 
-*Filled in by the Developer.*
+### Summaries: start position and titles (`storage/Summaries`)
+
+- `ActivitySummary` gets `std::optional<Coordinates> start_position`
+  (from `weather_points()`: none indoors or without GPS), `title` (its
+  own: a leg's for a leg) and `activity_title` (the whole activity's, on
+  legs only, for the results row). `SummariesVersion` goes to 6.
+- `read_file_summaries()` reads the names as `load_from_dir()` does:
+  it sets `fit_title` and `activity_sidecar` and calls `read_names()`,
+  so the title is the data panel's, by the same code.
+- **Title changes**: `SummaryFile` gets the sidecar's size and
+  modification time (full resolution; 0 without a sidecar). A changed
+  sidecar makes its FIT file "changed", so the next update reads it
+  again (~10 ms a file). That catches every title change, also from a
+  hand edit or an import, without code for each. Renaming (Ctrl+R, a
+  leg's tab too) and `TitlesChanged` call `update_summaries()`.
+  Other sidecar changes, such as the weather or gear, read a file again
+  too, which is cheap.
+
+### The search (`storage/Search.h`, new, pure)
+
+```cpp
+struct SportCondition { FIT::sport sport; std::optional<FIT::sub_sport> sub_sport; };
+struct Range { std::optional<float64> min; std::optional<float64> max; };
+struct Near { Coordinates centre; float64 radius_km; };
+struct ActivitySearch {
+    std::vector<SportCondition> sports;
+    std::optional<std::chrono::year_month_day> from, to; // Local dates, inclusive
+    std::optional<Near> near;
+    Range distance_km, moving_minutes, ascent_m;
+    std::vector<std::string> title_words;
+    std::string explanation;
+    bool has_conditions() const;
+};
+Decoded<ActivitySearch> decode_search(JSONValue const &);  // Claude's JSON
+JSONValue search_schema();                                 // Its JSON schema
+struct SearchHit { ActivityID id; i64 start; sport, sub_sport; title; distance; moving; };
+std::vector<SearchHit> run_search(ActivitySummaries const &, ActivitySearch const &);
+```
+
+- The JSON: `sports` (`[{ "sport": "running", "sub_sport": "trail" }]`,
+  FIT's names in lower case), `from`/`to` (`"2025-01-01"`), `near`
+  (`{ lat, lon, radius_km }`), `min_/max_distance_km`,
+  `min_/max_moving_minutes`, `min_/max_ascent_m`, `title_words`,
+  `explanation`. Unknown sports make the answer unreadable.
+- `run_search()` matches each summary (leg) on all conditions, title
+  words with `matches_words()` (Modal.h) on the leg's own title, and
+  gives one hit per file, the whole activity (its title, multisport
+  icon, summed distance and time), newest first. Unreadable files never
+  match.
+- The prompt and message texts ("… — 87 activities", "No …") are
+  functions here too, so they're tested.
+
+### Asking Claude (`src/App/Claude.h`, new)
+
+- `claude_settings(settings, env)`: the key (`ANTHROPIC_API_KEY` wins
+  over `anthropic.api_key`) and the model (`anthropic.model`, default
+  `claude-haiku-5-5`); none without a key.
+- `search_request(settings, question, today, sports)`: an `HttpRequest`
+  for `POST https://api.anthropic.com/v1/messages`, with a system prompt
+  that says what a search is, today's date and the sports there are
+  (the distinct sports and sub-sports in the summaries), the question as
+  the user message, `output_config.format` as a JSON schema
+  (`search_schema()`), so the answer is the JSON, effort `low`.
+  No SDK: there isn't one for C++, and `HttpFetch` is what the other
+  services use.
+- `parse_search_answer(response)`: `ActivitySearch`, or an `AskError`:
+  `Unreachable` (no response, a non-200, a timeout) with the API's
+  message, or `Unreadable` (a refusal, or JSON that isn't a search),
+  with the answer for the log.
+- `HttpRequest` gets a `timeout` (seconds, default the 60 it is now);
+  this request's is 30.
+- Other agents later: anything that produces the same JSON goes through
+  `decode_search()`.
+
+### The app
+
+- A job `AskClaude` (`AskRequest { question, settings, today, sports }`)
+  sends the request; the notification `ClaudeAnswered { question,
+  expected<ActivitySearch, AskError> }` comes back. The UI runs
+  `run_search()` over the summaries it has then.
+- `SweatTrails::last_ask { question, search }`: kept while the app
+  runs. Enter on the unchanged question runs the kept search again over
+  the summaries (cheap, and a rename since shows).
+- Task `st-ask-activities`, "Ask for activities", Ctrl+F, not while a
+  modal is open; a ☰ item. Ctrl+F was spec 65's "Fill the gaps from the
+  paused track" on the activity screen: that moves to Ctrl+Alt+F, next to
+  Ctrl+Shift+F, which stays "Remove the filled gaps". The README says so.
+- `widget/SearchResults.h` (new): `SearchResultList`, a
+  `ListBox<ActivityID, { .search = true, .sort = false }>`, with
+  `hit_entry()` making spec 21's row with the year: "Sat  4 Oct 2025
+  10:00". Enter shows the activity as Ctrl+M's list does.
+- Errors: `query_box()` for the "couldn't be reached" box, whose OK
+  reopens the prompt with the question; `message_box()` for the others.
+
+### Widget library
+
+- `TextLine` gets a whole-text selection: `select_all()`; typing, paste,
+  Backspace and Delete replace it, moving the cursor drops it.
+  `input_box()` gets a flag to start with the default selected, and
+  draws the selection. Rename and the others stay as they are.
+
+### Files
+
+New: `storage/Search.{h,cpp}`, `Claude.{h,cpp}`,
+`widget/SearchResults.{h,cpp}`. Changed: `storage/Summaries`,
+`Http`, `TextLine`, `Modal.h`, `SweatTrails`, README.
 
 ## Test plan
 
-*Filled in by the Developer.*
+- `summaries_test`: version 6 round trip with position and titles;
+  `plan_update()` reads a file again when only its sidecar changed;
+  `read_file_summaries()` takes the user's title, and a leg's.
+- `search_test` (new): each condition alone and together; date bounds
+  inclusive in local time; `near` at the edge of the radius, and
+  without a position; sub-sport vs sport; title words, case, per leg;
+  a multisport file matches once, by any leg, as the whole; newest
+  first; unreadable files; `decode_search()` of good and bad JSON,
+  unknown sports, an explanation without conditions; the texts.
+- `claude_test` (new): `claude_settings()` (env wins, default model,
+  no key); `search_request()` has the headers, model, schema, date,
+  sports and question and nothing else; `parse_search_answer()` with
+  canned responses: a search, an API error, a 529, a refusal, bad JSON.
+- `textline_test`: selection replaced by typing, paste, Backspace;
+  dropped by moving.
+- `search_results_test` (new): rows with the year, the prompt, Enter's
+  payload, typing filters.
+- By hand: Jan's store, the questions in the spec, no network, no key.
 
 ## Review notes
 
