@@ -1,6 +1,6 @@
 # Asking for activities
 
-Status: In progress, on branch feature/72-ask-for-activities
+Status: In review, on branch feature/72-ask-for-activities
 
 <!--
 Status is one of:
