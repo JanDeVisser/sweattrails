@@ -99,7 +99,9 @@ public:
     void logmsg(LogMessage<T> const &msg, Args const &...args)
     {
         std::lock_guard<std::mutex> const lock(g_logging_mutex);
-        if (msg.category.empty() || !enabled(msg.category)) {
+        // TRACE picks the categories whose traces and info are wanted:
+        // warnings and worse are always wanted.
+        if (msg.level < LogLevel::Warning && (msg.category.empty() || !enabled(msg.category))) {
             return;
         }
         if (msg.level >= m_level) {

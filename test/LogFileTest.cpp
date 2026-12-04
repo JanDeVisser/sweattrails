@@ -3,7 +3,8 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Tests that LOGFILE gets the messages printed, with where they're from.
+ * Tests that LOGFILE gets the messages printed, with where they're from,
+ * and that warnings are printed whatever TRACE turns on.
  * The logger reads it once, the first time it's used: so it's set before
  * that, in a test of its own.
  */
@@ -28,6 +29,9 @@ void test_log_file()
     set_environment("TRACE", "Shown");
     warning(Shown, "Claude's answer couldn't be read: {}", "`near` isn't a place");
     trace(Hidden, "Not in the file: {}", 1);
+    info(Hidden, "Not in the file either: {}", 2);
+    // Whatever TRACE says.
+    warning(Hidden, "A warning: {}", 3);
     auto const contents = read_file_by_name(path.string());
     CHECK(contents.has_value());
     if (contents) {
@@ -35,6 +39,7 @@ void test_log_file()
         CHECK(contents->contains("Warning"));
         CHECK(contents->contains("LogFileTest.cpp"));
         CHECK(!contents->contains("Not in the file"));
+        CHECK(contents->contains("A warning: 3"));
     }
 }
 
