@@ -1621,6 +1621,7 @@ target_compile_definitions(strava_export_test PRIVATE SWEATTRAILS_SOURCE_DIR="${
 
 sweattrails_test(download_test test/DownloadTest.cpp src/App/storage/Download.cpp)
 sweattrails_test(logging_test test/LoggingTest.cpp)
+sweattrails_test(log_file_test test/LogFileTest.cpp)
 target_include_directories(download_test PRIVATE src/App)
 
 install(TARGETS Base Widget sweattrails fitexplore
