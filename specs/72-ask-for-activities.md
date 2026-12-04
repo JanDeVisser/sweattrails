@@ -1,6 +1,6 @@
 # Asking for activities
 
-Status: In review, on branch feature/72-ask-for-activities
+Status: Done
 
 <!--
 Status is one of:
@@ -200,6 +200,9 @@ and title in the summaries, the settings, the README.
   need Claude to use tools over the activities.
 - Other agents, such as a local model.
 - Figures about the user's activities to make "long" relative.
+- Places whose name is ambiguous: "runs on Union St" picked Aberdeen's
+  for Jan, who lives near Kitchener's, as Claude doesn't know where the
+  user is. Spec 73.
 
 ## Open questions
 
@@ -369,3 +372,12 @@ How each was resolved, with Jan:
 6. Fixed in 030ca59: a leg matches on its own title and the whole's
    together, so "Muskoka" finds "Muskoka 70.3", and "Muskoka swim" its
    swim. search_test checks it.
+
+Found by Jan trying it by hand, after the review:
+
+- Claude's answer with quotes in it couldn't be read: JSON strings
+  didn't read or write backslashes. Fixed in 3e92b85, for all JSON.
+- The log went nowhere: LOGFILE was never written to (fixed in
+  c6bd1cd), and warnings were dropped unless TRACE named their category
+  (fixed in 8bdd484).
+- The request is accepted by the API as it is, which settles finding 1.
