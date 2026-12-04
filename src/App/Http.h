@@ -9,6 +9,7 @@
 #include <expected>
 #include <functional>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,8 +26,12 @@ constexpr char const UserAgent[] = "SweatTrails/1.0 (+https://github.com/JanDeVi
 struct HttpRequest {
     std::string              method { "GET" };
     std::string              url { };
-    std::vector<std::string> headers { }; // As "Name: value"
-    std::string              body { };    // For a POST
+    std::vector<std::string> headers { };    // As "Name: value"
+    std::string              body { };       // For a POST
+    long                     timeout { 60 }; // Seconds, for all of it
+    // Gives up when a stop is requested: the app is quitting, and
+    // shouldn't wait for the answer.
+    std::stop_token stop { };
 };
 
 // Any status: a 404 or 500 is a response, not an error.

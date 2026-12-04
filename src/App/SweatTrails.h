@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <thread>
@@ -22,6 +23,7 @@
 #include <CommandPalette.h>
 #include <TopBar.h>
 
+#include <Claude.h>
 #include <Zwift.h>
 #include <overlay/OverlayRender.h>
 #include <storage/Activity.h>
@@ -334,6 +336,20 @@ struct WeatherArrived {
     std::string                    error { };
 };
 
+// Sent by the thread that asks Claude for activities: the question, and
+// the search, or why there's none (specs/72-ask-for-activities.md).
+struct ClaudeAnswered {
+    std::string question { };
+    AskResult   result { };
+};
+
+// The last question asked for activities and its search, kept while the
+// app runs: Enter on the same question shows its results again.
+struct LastAsk {
+    std::string    question { };
+    ActivitySearch search { };
+};
+
 // Sent by the ReadGearPicks job: the gear picked in the sidecars.
 struct GearPicksRead {
     GearPicks picks { };
@@ -384,7 +400,8 @@ struct StoreChecked {
     S(UploadedToStrava, UploadReport)               \
     S(GearPicksRead, GearPicksRead)                 \
     S(BackingUp, BackingUp)                         \
-    S(BackupDone, BackupDone)
+    S(BackupDone, BackupDone)                       \
+    S(ClaudeAnswered, ClaudeAnswered)
 
 enum class NotificationType {
     NOTIFICATIONTYPE(ENUMVALUE2)
@@ -483,6 +500,7 @@ struct SweatTrails : public Main<Job, Notification> {
     static void notif_gear_picks_read(Notification::Payload const &data);
     static void notif_backing_up(Notification::Payload const &data);
     static void notif_backup_done(Notification::Payload const &data);
+    static void notif_claude_answered(Notification::Payload const &data);
 
     template<NotificationType Type>
     static Notification make_notification(auto data)
@@ -516,6 +534,7 @@ struct SweatTrails : public Main<Job, Notification> {
                 notif_gear_picks_read,
                 notif_backing_up,
                 notif_backup_done,
+                notif_claude_answered,
             });
     }
 
@@ -553,6 +572,14 @@ struct SweatTrails : public Main<Job, Notification> {
     bool                          getting_weather { false };
     std::optional<WeatherRequest> weather_next { };
     std::weak_ptr<WeatherBox>     weather_box { };
+    // Asks Claude for activities, on a thread of its own, as the weather
+    // does, since the user waits for the answer. One question at a time:
+    // whether one is on its way, and the one asked meanwhile, which is
+    // asked when it's answered. Only used on the UI thread.
+    std::jthread               ask_thread { };
+    bool                       asking { false };
+    std::optional<std::string> ask_next { };
+    std::optional<LastAsk>     last_ask { };
     // The overlay's render to video, while it runs. Only used on the UI
     // thread, where it draws.
     std::unique_ptr<OverlayRender> overlay_render { nullptr };
@@ -571,8 +598,12 @@ struct SweatTrails : public Main<Job, Notification> {
     // thread.
     ActivitySummaries summaries { };
     // From scheduling the UpdateSummaries job until its last chunk, so that
-    // there's one at a time. Only used by jobs, and to schedule one.
-    std::atomic<bool> updating_summaries { false };
+    // there's one at a time. And whether it was asked for again while it
+    // ran, which may have looked at the store before the change: a
+    // rename's title would be missed. Both under the mutex.
+    std::mutex summaries_mutex { };
+    bool       updating_summaries { false };
+    bool       summaries_again { false };
     // The status line says how far it is.
     bool reading_summaries { false };
     // Ctrl+K: comparing recordings, until Ctrl+K again. Only used on the

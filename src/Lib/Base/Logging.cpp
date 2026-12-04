@@ -4,7 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <cerrno>
+#include <chrono>
+#include <cstring>
 #include <ctime>
+#include <format>
+#include <iostream>
 #include <mutex>
 
 #include <Logging.h>
@@ -81,6 +86,12 @@ Logger::Logger()
     } else if (auto env_logfile = getenv("LOGFILE"); env_logfile) {
         m_logfile = env_logfile;
     }
+    if (!m_logfile.empty()) {
+        m_log.open(m_logfile, std::ios::app);
+        if (!m_log) {
+            std::cerr << std::format("Can't write the log to `{}`: {}", m_logfile, std::strerror(errno)) << std::endl;
+        }
+    }
     if (auto loglevel = get_option("loglevel"); loglevel.has_value()) {
         set_level(loglevel.value());
     } else if (auto env_level = getenv("LOGLEVEL"); env_level && *env_level) {
@@ -96,6 +107,16 @@ Logger::Logger()
     if (auto env_trace = getenv("TRACE"); env_trace != nullptr) {
         add_categories(env_trace);
     }
+}
+
+// Called with g_logging_mutex held.
+void Logger::write_to_file(std::string_view prefix, std::string_view message)
+{
+    if (!m_log.is_open()) {
+        return;
+    }
+    auto const now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+    m_log << std::format("{:%F %T} {} {}", now, prefix, message) << std::endl;
 }
 
 Logger &Logger::get_logger()

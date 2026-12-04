@@ -157,25 +157,6 @@ inline size_t char_count(std::string_view text)
     return static_cast<size_t>(std::ranges::count_if(text, [](char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; }));
 }
 
-// Whether each word of `search` is in `text`, in any order,
-// case-insensitively: "garmin down" is in "Download from Garmin Connect".
-inline bool matches_words(std::string_view text, std::string_view search)
-{
-    auto const lower = [](std::string_view s) {
-        std::string ret { s };
-        std::ranges::transform(ret, ret.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        return ret;
-    };
-    auto const haystack = lower(text);
-    for (auto const word : std::views::split(std::string_view { search }, ' ')) {
-        auto const needle = lower(std::string_view { word.begin(), word.end() });
-        if (!needle.empty() && !haystack.contains(needle)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 template<typename Payload, ListBoxConfig Config = DefaultListBoxConfig, typename ToString = std::nullptr_t>
 struct ListBox : public Modal {
     using pListBox = std::shared_ptr<ListBox>;
@@ -640,8 +621,15 @@ struct ListBox : public Modal {
     }
 };
 
+// Whether input_box()'s text starts selected, so that typing replaces it:
+// a question asked before, rather than a name to edit.
+enum class InputText {
+    AsIs,
+    Selected,
+};
+
 template<typename C, typename Submit, typename Dismiss = std::nullptr_t>
-void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit fnc, std::string_view const &def = "", Dismiss dismiss = nullptr)
+void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit fnc, std::string_view const &def = "", Dismiss dismiss = nullptr, InputText text = InputText::AsIs)
 {
     using pC = std::shared_ptr<C>;
     struct InputBox : public Modal {
@@ -762,6 +750,9 @@ void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit
             auto const scroll = line.scroll_for(cursor_x, text_width, width - 2);
 
             BeginScissorMode(viewport.x + left, viewport.y + y - 2, width, App::the()->cell().y + 4);
+            if (line.selected) {
+                draw_rectangle_no_normalize(left - scroll, y - 2, text_width, App::the()->cell().y + 2, DARKBLUE);
+            }
             render_text_no_normalize(left - scroll, y, rune_view { line.text }, FontSize::Medium, RAYWHITE);
             double t = GetTime();
             if ((t - floor(t)) < 0.5) {
@@ -772,6 +763,9 @@ void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit
     };
     auto const &inputbox = Widget::make<InputBox>(target, prompt, fnc, dismiss);
     inputbox->line.set(def);
+    if (text == InputText::Selected) {
+        inputbox->line.select_all();
+    }
     inputbox->show();
 }
 

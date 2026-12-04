@@ -24,6 +24,7 @@
 #include <storage/Storage.h>
 #include <storage/Summaries.h>
 #include <storage/Volume.h>
+#include <storage/Weather.h>
 
 namespace ST {
 
@@ -35,6 +36,10 @@ JSONValue encode(ActivitySummary const &summary)
     json.set("file", JSONValue { summary.source.file });
     json.set("size", JSONValue { summary.source.size });
     json.set("modified", JSONValue { summary.source.modified });
+    if (summary.source.sidecar_size > 0) {
+        json.set("sidecar_size", JSONValue { summary.source.sidecar_size });
+        json.set("sidecar_modified", JSONValue { summary.source.sidecar_modified });
+    }
     json.set("start", JSONValue { summary.start });
     if (summary.sport) {
         json.set("sport", JSONValue { static_cast<int>(*summary.sport) });
@@ -68,7 +73,15 @@ JSONValue encode(ActivitySummary const &summary)
     if (summary.leg) {
         json.set("leg", JSONValue { *summary.leg });
         json.set("leg_name", JSONValue { summary.leg_name });
+        json.set("activity_title", JSONValue { summary.activity_title });
     }
+    if (summary.start_position) {
+        auto position = JSONValue::object();
+        position.set("lat", JSONValue { summary.start_position->lat });
+        position.set("lon", JSONValue { summary.start_position->lon });
+        json.set("start_position", position);
+    }
+    json.set("title", JSONValue { summary.title });
     return json;
 }
 
@@ -84,7 +97,18 @@ Decoded<ActivitySummary> decode(JSONValue const &json)
         .distance = TRY_EVAL(json.try_get<float64>("distance")),
         .moving = TRY_EVAL(json.try_get<u32>("moving")),
         .ascent = TRY_EVAL(json.try_get<u32>("ascent")),
+        .title = TRY_EVAL(json.try_get<std::string>("title")),
     };
+    if (json.has("sidecar_size")) {
+        ret.source.sidecar_size = TRY_EVAL(json.try_get<u64>("sidecar_size"));
+        ret.source.sidecar_modified = TRY_EVAL(json.try_get<i64>("sidecar_modified"));
+    }
+    if (auto const position = json.get("start_position"); position) {
+        ret.start_position = Coordinates {
+            .lat = TRY_EVAL(position->try_get<float32>("lat")),
+            .lon = TRY_EVAL(position->try_get<float32>("lon")),
+        };
+    }
     // FIT's own numbers for them, as there are no names to read back.
     if (json.has("sport")) {
         ret.sport = static_cast<FIT::sport>(TRY_EVAL(json.try_get<int>("sport")));
@@ -111,6 +135,7 @@ Decoded<ActivitySummary> decode(JSONValue const &json)
     if (json.has("leg")) {
         ret.leg = TRY_EVAL(json.try_get<u32>("leg"));
         ret.leg_name = TRY_EVAL(json.try_get<std::string>("leg_name"));
+        ret.activity_title = TRY_EVAL(json.try_get<std::string>("activity_title"));
     }
     return ret;
 }
@@ -212,11 +237,18 @@ StorageResult<SummaryFile> summary_file(Storage const &storage, fs::path const &
     if (ec) {
         return std::unexpected(LibCError { ec });
     }
-    return SummaryFile {
+    SummaryFile ret {
         .file = fs::relative(fit, storage.activity_dir).generic_string(),
         .size = size,
         .modified = std::chrono::duration_cast<std::chrono::seconds>(modified.time_since_epoch()).count(),
     };
+    // No sidecar is 0, and one that can't be read is read with the file.
+    auto const sidecar = fs::path { fit }.replace_extension(".json");
+    if (auto const sidecar_size = fs::file_size(sidecar, ec); !ec) {
+        ret.sidecar_size = sidecar_size;
+        ret.sidecar_modified = fs::last_write_time(sidecar, ec).time_since_epoch().count();
+    }
+    return ret;
 }
 
 namespace {
@@ -235,7 +267,11 @@ ActivitySummary summarize(Activity const &activity, SummaryFile const &file)
         .ascent = activity.segment.total_ascent.value_or(0),
         .hr_load = activity.segment.hr_load,
         .power = power_curve(activity.recorded),
+        .title = activity.title,
     };
+    if (auto const points = weather_points(activity); points) {
+        ret.start_position = points->start.position;
+    }
     if (auto const &np = activity.segment.computed_normalized_range.range; np && np->normalized > 0) {
         ret.np = np->normalized;
     }
@@ -269,6 +305,10 @@ ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file)
         }
         return { unreadable };
     }
+    // The names, as loading it from its month does.
+    activity.fit_title = activity.title;
+    activity.activity_sidecar = fs::path { path }.replace_extension(".json");
+    activity.read_names();
     if (!activity.is_multisport()) {
         return { summarize(activity, file) };
     }
@@ -277,6 +317,7 @@ ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file)
         auto leg = summarize(leg_activity(activity, ix), file);
         leg.leg = static_cast<u32>(ix);
         leg.leg_name = leg_name(activity, ix);
+        leg.activity_title = activity.title;
         ret.push_back(std::move(leg));
     }
     return ret;

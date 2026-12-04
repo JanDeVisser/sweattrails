@@ -54,6 +54,7 @@
 #include <widget/Activity.h>
 #include <widget/ActivityInfoBox.h>
 #include <widget/ActivitySelector.h>
+#include <widget/SearchResults.h>
 
 namespace ST {
 
@@ -316,6 +317,12 @@ void update_summaries_chunk(pSweatTrails const &the, SummaryProgress progress)
     });
     if (more) {
         the->schedule<JobType::UpdateSummaries>(progress);
+        return;
+    }
+    std::lock_guard lock { the->summaries_mutex };
+    if (the->summaries_again) {
+        the->summaries_again = false;
+        the->schedule<JobType::UpdateSummaries>(SummaryProgress { });
         return;
     }
     the->updating_summaries = false;
@@ -1498,7 +1505,10 @@ void cmd_rename_activity(pSweatTrails const &sweattrails, JSONValue const &)
     auto save = [activity](pSweatTrails const &st, std::string const &name) {
         if (auto const renamed = activity->activity.rename(name); !renamed) {
             st->set_status(std::format("Couldn't save the name: {}", renamed.error().to_string()));
+            return;
         }
+        // So that asking for activities finds the new name.
+        st->update_summaries();
     };
     input_box(sweattrails, "Name", save, activity->activity.title);
 }
@@ -1766,6 +1776,7 @@ std::vector<MenuItem> menu_items(pSweatTrails const &sweattrails)
     };
     return {
         item("Activities", "st-show-activity", !sweattrails->showing_activity()),
+        item("Ask for activities", "st-ask-activities", true),
         item("Totals", "st-show-totals", !on_totals(Graph::Bars)),
         item("Year to date", "st-show-year-to-date", !on_totals(Graph::YearToDate)),
         item("Fitness", "st-show-fitness", !on_totals(Graph::Fitness)),
@@ -2323,7 +2334,7 @@ void cmd_fill_gaps(pSweatTrails const &sweattrails, JSONValue const &arguments)
     ask_to_fill(sweattrails, displayed, fills);
 }
 
-// Ctrl+F: fills the gaps of the activity on display with the track its
+// Ctrl+Alt+F: fills the gaps of the activity on display with the track its
 // Wahoo logged while it was paused. See specs/65-fill-from-paused-track.md.
 void cmd_fill_from_paused(pSweatTrails const &sweattrails, JSONValue const &)
 {
@@ -2490,6 +2501,16 @@ void cmd_activity_info(pSweatTrails const &sweattrails, JSONValue const &)
     box->show();
 }
 
+// http_fetch(), giving up when `stop` is requested, so that quitting
+// doesn't wait for the answer.
+HttpFetch stoppable_fetch(std::stop_token const &stop)
+{
+    return [stop](HttpRequest request) {
+        request.stop = stop;
+        return http_fetch(request);
+    };
+}
+
 // Asks Open-Meteo for the weather on the weather's thread, or, while it
 // asks for another, once it's done.
 void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
@@ -2501,7 +2522,7 @@ void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
     sweattrails->getting_weather = true;
     sweattrails->weather_thread = std::jthread {
         [request = std::move(request)](std::stop_token const &stop) {
-            auto weather = fetch_weather(http_fetch, request.points);
+            auto weather = fetch_weather(stoppable_fetch(stop), request.points);
             // The app is quitting, and may be gone already.
             if (stop.stop_requested()) {
                 return;
@@ -2515,6 +2536,101 @@ void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
             SweatTrails::the()->notify<NotificationType::WeatherArrived>(std::move(arrived));
         }
     };
+}
+
+// What the status line says while Claude is asked.
+constexpr char const AskingClaude[] = "Asking Claude…";
+
+// Claude's settings, or none after saying how to set it up.
+std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails)
+{
+    auto const *variable = std::getenv(AnthropicKeyVariable);
+    auto        settings = claude_settings(sweattrails->settings, variable ? std::optional<std::string_view> { variable } : std::nullopt);
+    if (!settings) {
+        message_box("Asking for activities needs an Anthropic API key. Put it in the settings, as "
+                    "\"anthropic\": { \"api_key\": \"...\" }, or in the environment variable ANTHROPIC_API_KEY. "
+                    "The README says how.");
+    }
+    return settings;
+}
+
+// The activities `search` finds in the summaries there are, in a list, or
+// a message that there are none.
+void show_search_results(pSweatTrails const &sweattrails, ActivitySearch const &search)
+{
+    auto const hits = run_search(sweattrails->summaries, search);
+    auto const incomplete = sweattrails->reading_summaries;
+    if (hits.empty()) {
+        message_box(no_matches_message(search, incomplete));
+        return;
+    }
+    auto const show = [sweattrails](ActivityID const &id) {
+        if (auto const activity = load_to_show(sweattrails->storage, id); activity) {
+            sweattrails->show_activity(*activity);
+        } else {
+            message_box(activity.error());
+        }
+    };
+    Widget::make<SearchResults>(results_prompt(search, hits.size(), incomplete), hits, show)->show();
+}
+
+// Sends `question` to Claude on the asking thread, or, while another is
+// on its way, once that's answered.
+void ask_for_activities(pSweatTrails const &sweattrails, std::string const &question)
+{
+    auto const settings = claude_or_message(sweattrails);
+    if (!settings) {
+        return;
+    }
+    if (sweattrails->asking) {
+        sweattrails->ask_next = question;
+        return;
+    }
+    sweattrails->asking = true;
+    sweattrails->set_status(AskingClaude);
+    SearchQuestion asked {
+        .question = question,
+        .today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)))),
+        .sports = summary_sports(sweattrails->summaries),
+    };
+    sweattrails->ask_thread = std::jthread {
+        [settings = *settings, asked = std::move(asked)](std::stop_token const &stop) {
+            auto result = ask_claude(stoppable_fetch(stop), settings, asked);
+            // The app is quitting, and may be gone already.
+            if (stop.stop_requested()) {
+                return;
+            }
+            SweatTrails::the()->notify<NotificationType::ClaudeAnswered>(ClaudeAnswered { .question = asked.question, .result = std::move(result) });
+        }
+    };
+}
+
+// The prompt, with `question` in it, selected. Enter on the last question,
+// unchanged, shows its results again without asking Claude.
+void open_ask_prompt(pSweatTrails const &sweattrails, std::string const &question)
+{
+    auto const ask = [](pSweatTrails const &st, std::string const &text) {
+        auto const asked = std::string { strip(text) };
+        if (asked.empty()) {
+            return;
+        }
+        if (st->last_ask && st->last_ask->question == asked) {
+            show_search_results(st, st->last_ask->search);
+            return;
+        }
+        ask_for_activities(st, asked);
+    };
+    input_box(sweattrails, "Ask for activities", ask, question, nullptr, InputText::Selected);
+}
+
+// Ctrl+F: asks for activities in plain words (specs/72-ask-for-activities.md).
+// Not while a modal is open, as Ctrl+M.
+void cmd_ask_activities(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    if (!sweattrails->modals.empty() || !claude_or_message(sweattrails)) {
+        return;
+    }
+    open_ask_prompt(sweattrails, sweattrails->last_ask ? sweattrails->last_ask->question : std::string { });
 }
 
 // Cmd+Shift+I: the weather at the start and the end of the activity on
@@ -2862,7 +2978,9 @@ void SweatTrails::notif_login_ended(Notification::Payload const &data)
 void SweatTrails::notif_titles_changed(Notification::Payload const &data)
 {
     auto const &changed = std::get<TitlesChanged>(data);
-    auto const  displayed = SweatTrails::the()->activity_display->activity;
+    // So that asking for activities finds the new names.
+    SweatTrails::the()->update_summaries();
+    auto const displayed = SweatTrails::the()->activity_display->activity;
     if (!displayed) {
         return;
     }
@@ -2933,9 +3051,13 @@ void SweatTrails::update_summaries()
     if (grouping_recordings) {
         return;
     }
-    if (!updating_summaries.exchange(true)) {
-        schedule<JobType::UpdateSummaries>(SummaryProgress { });
+    std::lock_guard lock { summaries_mutex };
+    if (updating_summaries) {
+        summaries_again = true;
+        return;
     }
+    updating_summaries = true;
+    schedule<JobType::UpdateSummaries>(SummaryProgress { });
 }
 
 bool SweatTrails::showing_summaries() const
@@ -3002,6 +3124,46 @@ void SweatTrails::notif_backup_done(Notification::Payload const &data)
     if (!done.automatic && !problems.empty()) {
         message_box(problems);
     }
+}
+
+// Claude's answer: a search, whose results are listed, or why there's
+// none. Asked again meanwhile, the newer question is asked instead.
+void SweatTrails::notif_claude_answered(Notification::Payload const &data)
+{
+    auto const &answered = std::get<ClaudeAnswered>(data);
+    auto const  the = SweatTrails::the();
+    the->asking = false;
+    // Before asking the next question: without a key, it isn't asked, and
+    // the status line would keep saying it's asking.
+    if (the->status->message == AskingClaude) {
+        the->set_status("");
+    }
+    if (the->ask_next) {
+        auto const next = std::move(*the->ask_next);
+        the->ask_next.reset();
+        ask_for_activities(the, next);
+        return;
+    }
+    if (!answered.result) {
+        auto const &error = answered.result.error();
+        if (error.kind == AskError::Kind::Unreadable) {
+            message_box("Claude's answer couldn't be read");
+            return;
+        }
+        // Closing it opens the prompt again, to try again.
+        auto const again = [question = answered.question](pSweatTrails const &st, QueryOption) {
+            open_ask_prompt(st, question);
+        };
+        query_box(the, std::format("Claude couldn't be reached: {}", error.message), again, QueryOptionOK);
+        return;
+    }
+    auto const &search = *answered.result;
+    if (!search.has_conditions()) {
+        message_box(not_a_search_message(search));
+        return;
+    }
+    the->last_ask = LastAsk { .question = answered.question, .search = search };
+    show_search_results(the, search);
 }
 
 void SweatTrails::notif_summaries_updated(Notification::Payload const &data)
@@ -3438,6 +3600,9 @@ void SweatTrails::initialize()
     bus.add_task<SweatTrails>("st-list-years", self(), cmd_list_years)
         .titled("List the years with activities")
         .bind(KeyCombo { KEY_Y, KModControl });
+    bus.add_task<SweatTrails>("st-ask-activities", self(), cmd_ask_activities)
+        .titled("Ask for activities")
+        .bind(KeyCombo { KEY_F, KModControl });
     bus.add_task<SweatTrails>("st-download", self(), cmd_download)
         .titled("Download new activities")
         .bind(KeyCombo { KEY_G, KModControl });
@@ -3676,9 +3841,10 @@ void SweatTrails::initialize()
         .bind(KeyCombo { KEY_KP_SUBTRACT, KModNone })
         .when(on_activity_screen);
     bus.add_task<SweatTrails>("st-fill-gaps", self(), cmd_fill_gaps);
+    // Ctrl+F asks for activities.
     bus.add_task<SweatTrails>("st-fill-from-paused", self(), cmd_fill_from_paused)
         .titled("Fill the gaps from the paused track")
-        .bind(KeyCombo { KEY_F, KModControl })
+        .bind(KeyCombo { KEY_F, KModControl | KModAlt })
         .when(on_activity_screen);
     bus.add_task<SweatTrails>("st-remove-fills", self(), cmd_remove_fills)
         .titled("Remove the filled gaps")

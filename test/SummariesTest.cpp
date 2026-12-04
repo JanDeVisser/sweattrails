@@ -16,6 +16,7 @@
 #include <Date.h>
 #include <FileIO.h>
 
+#include <storage/Activity.h>
 #include <storage/PaceCurve.h>
 #include <storage/PowerCurve.h>
 #include <storage/Summaries.h>
@@ -70,7 +71,14 @@ void test_round_trip()
     auto leg = summary("2025/03/1741000200.fit", 1741000200);
     leg.leg = 2;
     leg.leg_name = "Bike";
-    ActivitySummaries const written { summary("2025/03/1741000000.fit", 1741000000), unreadable, leg };
+    leg.title = "Lake loop";
+    leg.activity_title = "Sprint triathlon";
+    auto outside = summary("2025/03/1741000000.fit", 1741000000);
+    outside.source.sidecar_size = 120;
+    outside.source.sidecar_modified = 1741000000123456789;
+    outside.start_position = Coordinates { .lat = 43.65f, .lon = -79.38f };
+    outside.title = "Don Valley";
+    ActivitySummaries const written { outside, unreadable, leg };
     CHECK(write_summaries(path, written).has_value());
     CHECK(read_summaries(path) == written);
 }
@@ -102,6 +110,9 @@ void test_no_file()
     MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 2, "activities": [ { "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0 } ] })" }));
     CHECK(read_summaries(path).empty());
     MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 5, "activities": [ { "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0, "power": [ "x" ] } ] })" }));
+    CHECK(read_summaries(path).empty());
+    // Version 5 had no titles or positions.
+    MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 5, "activities": [ { "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0 } ] })" }));
     CHECK(read_summaries(path).empty());
     // Version 4 counted a multisport file as its last leg.
     MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 4, "activities": [ { "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0 } ] })" }));
@@ -242,6 +253,10 @@ void test_read_multisport_by_leg()
     auto const dir = store.storage.activity_dir / std::format("{:04}/{:02}", static_cast<u16>(date.year), static_cast<u8>(date.month) + 1);
     fs::create_directories(dir);
     MUST(write_file_by_name((dir / std::format("{}.fit", start + 930)).string(), std::string_view { fit.file() }));
+    // The user's titles: the whole's, and the first run's.
+    auto const sidecar = dir / std::format("{}.json", start + 930);
+    MUST(save_sidecar_title(sidecar, "Duathlon"));
+    MUST(save_sidecar_title(sidecar, "Lake run", 0));
     auto const files = summary_files(store.storage);
     if (!files || files->size() != 1) {
         CHECK_EQ(files ? files->size() : 0uz, 1uz);
@@ -256,7 +271,12 @@ void test_read_multisport_by_leg()
     for (auto ix = 0u; ix < 4; ++ix) {
         CHECK(legs[ix].source == (*files)[0]);
         CHECK(legs[ix].leg == ix);
+        CHECK_EQ(legs[ix].activity_title, "Duathlon");
+        // The records have no positions.
+        CHECK(!legs[ix].start_position);
     }
+    CHECK_EQ(legs[0].title, "Lake run");
+    CHECK_EQ(legs[2].title, "Bike");
 
     auto const &first_run = legs[0];
     CHECK_EQ(first_run.leg_name, "Run");
@@ -396,6 +416,60 @@ void test_read_from_the_store()
     CHECK_EQ(broken.start, unix_start + 86400);
 }
 
+// Files `fit`, starting `start` seconds after Start, in the store, as the
+// inbox would. Its path.
+fs::path file_fit(Test::TempStore const &store, std::string const &fit, u32 start = 0)
+{
+    auto const unix_start = static_cast<i64>(Test::Start) + DateTime::FIT_TIMESTAMP_OFFSET + start;
+    auto const date = DateTime::from_timestamp(static_cast<i32>(unix_start));
+    auto const dir = store.storage.activity_dir / std::format("{:04}/{:02}", static_cast<u16>(date.year), static_cast<u8>(date.month) + 1);
+    fs::create_directories(dir);
+    auto const path = dir / std::format("{}.fit", unix_start);
+    MUST(write_file_by_name(path.string(), std::string_view { fit }));
+    return path;
+}
+
+// The start is the first record with a fix, and the title the user's,
+// as the data panel shows them.
+void test_read_start_and_title()
+{
+    Test::TempStore store;
+    auto const      path = file_fit(store, Test::recording_fit({ .positions = true, .positions_from = 5 }));
+    auto const      file = summary_file(store.storage, path);
+    if (!file) {
+        CHECK(file.has_value());
+        return;
+    }
+    CHECK_EQ(file->sidecar_size, 0u);
+    auto const before = read_one(store.storage, *file);
+    CHECK(!before.title.empty());
+    CHECK(before.activity_title.empty());
+    CHECK(before.start_position.has_value());
+    if (before.start_position) {
+        CHECK(std::abs(before.start_position->lat - 47.26f) < 0.0001f);
+        CHECK(std::abs(before.start_position->lon - 11.3905f) < 0.0001f);
+    }
+
+    MUST(save_sidecar_title(fs::path { path }.replace_extension(".json"), "Patscherkofel"));
+    auto const renamed = summary_file(store.storage, path);
+    CHECK(renamed && renamed->sidecar_size > 0);
+    if (renamed) {
+        CHECK_EQ(read_one(store.storage, *renamed).title, "Patscherkofel");
+    }
+}
+
+// Zwift's positions aren't where the rider was.
+void test_read_no_start_indoors()
+{
+    Test::TempStore store;
+    auto const      path = file_fit(store, Test::recording_fit({ .manufacturer = 260, .positions = true }));
+    auto const      file = summary_file(store.storage, path);
+    CHECK(file.has_value());
+    if (file) {
+        CHECK(!read_one(store.storage, *file).start_position);
+    }
+}
+
 // What the job does for a start, in one chunk. How many files it read.
 size_t update(Storage &storage)
 {
@@ -493,6 +567,21 @@ void test_second_start_reads_nothing()
 
     fs::last_write_time(ride, fs::last_write_time(ride) + std::chrono::seconds { 10 });
     CHECK_EQ(update(store.storage), 1uz);
+
+    // A rename changes only the sidecar, and is read again: twice in a
+    // second, to names as long, too.
+    auto const sidecar = fs::path { ride }.replace_extension(".json");
+    auto const title = [&store]() {
+        auto const summaries = read_summaries(summaries_path(store.storage));
+        return summaries.empty() ? std::string { } : summaries.front().title;
+    };
+    MUST(save_sidecar_title(sidecar, "Hill repeats"));
+    CHECK_EQ(update(store.storage), 1uz);
+    CHECK_EQ(title(), "Hill repeats");
+    MUST(save_sidecar_title(sidecar, "Hill sprints"));
+    CHECK_EQ(update(store.storage), 1uz);
+    CHECK_EQ(title(), "Hill sprints");
+    CHECK_EQ(update(store.storage), 0uz);
     CHECK_EQ(read_summaries(summaries_path(store.storage)).size(), 2uz);
 
     fs::remove(dir / std::format("{}.fit", unix_start + 86400));
@@ -700,7 +789,7 @@ void test_curves_no_longer_than_their_lists()
         times += std::format("{}{}", ix == 0 ? "" : ", ", 100 + ix);
     }
     MUST(write_file_by_name(path.string(),
-        std::format(R"({{ "version": {}, "activities": [ {{ "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0, "power": [ {} ], "best_times": [ {} ] }} ] }})",
+        std::format(R"({{ "version": {}, "activities": [ {{ "file": "a.fit", "size": 1, "modified": 1, "start": 1, "distance": 0, "moving": 0, "ascent": 0, "title": "", "power": [ {} ], "best_times": [ {} ] }} ] }})",
             SummariesVersion, power, times)));
     auto const read = read_summaries(path);
     CHECK_EQ(read.size(), 1uz);
@@ -726,6 +815,8 @@ int main()
     test_read_records_with_a_pause();
     test_read_best_times();
     test_read_from_the_store();
+    test_read_start_and_title();
+    test_read_no_start_indoors();
     test_second_start_reads_nothing();
     test_empty_store();
     test_update_in_chunks();

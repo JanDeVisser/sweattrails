@@ -3,8 +3,21 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Tests the HTTP helpers that don't send anything.
+ * Tests the HTTP helpers that don't send anything, and a request's
+ * timeout, to a server on this machine that never answers.
  */
+
+#include <chrono>
+#include <format>
+#include <optional>
+#include <thread>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include <Http.h>
 
@@ -60,6 +73,57 @@ void test_header_ignores_case()
     CHECK(!response.header("X-RateLimit-Limit").has_value());
 }
 
+#ifndef _WIN32
+// A server that listens but never answers: the system accepts the
+// connection, and the request waits for a response until its timeout.
+void test_timeout()
+{
+    auto const  server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address { };
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(address);
+    if (server < 0 || bind(server, reinterpret_cast<sockaddr *>(&address), length) != 0 || listen(server, 4) != 0
+        || getsockname(server, reinterpret_cast<sockaddr *>(&address), &length) != 0) {
+        CHECK(false);
+        return;
+    }
+    auto const started = std::chrono::steady_clock::now();
+    auto const response = http_fetch(HttpRequest { .url = std::format("http://127.0.0.1:{}/", ntohs(address.sin_port)), .timeout = 1 });
+    auto const took = std::chrono::steady_clock::now() - started;
+    CHECK(!response.has_value());
+    CHECK(took < std::chrono::seconds { 10 });
+    close(server);
+}
+
+// A request to a server that never answers gives up when a stop is
+// requested, long before its timeout: the app is quitting.
+void test_stop()
+{
+    auto const  server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address { };
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(address);
+    if (server < 0 || bind(server, reinterpret_cast<sockaddr *>(&address), length) != 0 || listen(server, 4) != 0
+        || getsockname(server, reinterpret_cast<sockaddr *>(&address), &length) != 0) {
+        CHECK(false);
+        return;
+    }
+    std::optional<bool> answered;
+    auto const          started = std::chrono::steady_clock::now();
+    {
+        std::jthread asking { [&answered, port = ntohs(address.sin_port)](std::stop_token const &stop) {
+            answered = http_fetch(HttpRequest { .url = std::format("http://127.0.0.1:{}/", port), .timeout = 30, .stop = stop }).has_value();
+        } };
+        std::this_thread::sleep_for(std::chrono::milliseconds { 200 });
+    } // Requests the stop, and waits for the thread.
+    CHECK(answered == false);
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds { 10 });
+    close(server);
+}
+#endif
+
 }
 
 int main()
@@ -68,5 +132,9 @@ int main()
     test_form_encode();
     test_multipart_encode();
     test_header_ignores_case();
+#ifndef _WIN32
+    test_timeout();
+    test_stop();
+#endif
     return ST::Test::test_result();
 }

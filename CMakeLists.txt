@@ -280,6 +280,7 @@ add_executable(
         src/App/DataDir.h
         src/App/DataDir.cpp
         src/App/Desktop.cpp
+        src/App/Claude.cpp
         src/App/Http.cpp
         src/App/OAuth.cpp
         src/App/Map.h
@@ -325,6 +326,7 @@ add_executable(
         src/App/storage/Comparison.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Laps.cpp
+        src/App/storage/Search.cpp
         src/App/storage/Summaries.cpp
         src/App/storage/Gear.cpp
         src/App/storage/PowerCurve.cpp
@@ -345,6 +347,7 @@ add_executable(
         src/App/storage/Wahoo.cpp
         src/App/storage/Weather.cpp
         src/App/widget/Weather.cpp
+        src/App/widget/SearchResults.cpp
         share/icons/sweattrails.icns
         ${WINDOWS_MANIFEST}
 )
@@ -502,6 +505,8 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/widget/ActivitySelector.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/widget/DataFields.cpp
@@ -521,6 +526,37 @@ sweattrails_test(
 )
 target_include_directories(activity_selector_test PRIVATE src/App)
 target_link_libraries(activity_selector_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        search_results_test
+        test/SearchResultsTest.cpp
+        src/App/widget/SearchResults.cpp
+        src/App/DataDir.cpp
+        src/App/storage/Thresholds.cpp
+        src/App/storage/Volume.cpp
+        src/App/widget/ActivitySelector.cpp
+        src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/widget/DataFields.cpp
+        src/App/storage/Comparison.cpp
+        src/App/widget/SportIcon.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(search_results_test PRIVATE src/App)
+target_link_libraries(search_results_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
         zwift_test
@@ -991,6 +1027,8 @@ sweattrails_test(
         src/App/storage/Storage.cpp
         src/App/storage/Stubs.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/storage/Volume.cpp
@@ -1002,6 +1040,57 @@ sweattrails_test(
 )
 target_include_directories(summaries_test PRIVATE src/App)
 target_link_libraries(summaries_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        search_test
+        test/SearchTest.cpp
+        src/App/storage/Search.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/storage/Volume.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(search_test PRIVATE src/App)
+target_link_libraries(search_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        claude_test
+        test/ClaudeTest.cpp
+        src/App/Claude.cpp
+        src/App/storage/Search.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/storage/Volume.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(claude_test PRIVATE src/App)
+target_link_libraries(claude_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
         summaries_screen_test
@@ -1063,6 +1152,8 @@ sweattrails_test(
         test/RecordingsTest.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/storage/Volume.cpp
@@ -1086,6 +1177,8 @@ sweattrails_test(
         test/DeleteTest.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/storage/Volume.cpp
@@ -1431,6 +1524,7 @@ sweattrails_test(
         src/App/storage/Strava.cpp
         src/App/storage/StravaTitles.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/storage/Volume.cpp
@@ -1457,6 +1551,7 @@ sweattrails_test(
         src/App/storage/Strava.cpp
         src/App/storage/StravaUpload.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Weather.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
         src/App/storage/Volume.cpp
@@ -1526,6 +1621,7 @@ target_compile_definitions(strava_export_test PRIVATE SWEATTRAILS_SOURCE_DIR="${
 
 sweattrails_test(download_test test/DownloadTest.cpp src/App/storage/Download.cpp)
 sweattrails_test(logging_test test/LoggingTest.cpp)
+sweattrails_test(log_file_test test/LogFileTest.cpp)
 target_include_directories(download_test PRIVATE src/App)
 
 install(TARGETS Base Widget sweattrails fitexplore

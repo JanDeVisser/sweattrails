@@ -18,6 +18,7 @@
 
 #include <Error.h>
 
+#include <Coordinates.h>
 #include <fit/Profile.h>
 #include <storage/Types.h>
 
@@ -27,12 +28,18 @@ namespace fs = std::filesystem;
 
 struct Storage;
 
-// A FIT file in the store, as it is now: a changed size or time means it
-// has to be read again.
+// A FIT file in the store, and its sidecar, as they are now: a changed
+// size or time of either means it has to be read again. The sidecar has
+// the titles (specs/72-ask-for-activities.md).
 struct SummaryFile {
     std::string file { }; // Relative to the activity directory: "2025/03/1741000000.fit"
     u64         size { 0 };
     i64         modified { 0 }; // Seconds, only compared
+    // The sidecar's, 0 for none. Its time as finely as the file system
+    // has it, so that two renames in a second, to names of the same
+    // length, are told apart.
+    u64 sidecar_size { 0 };
+    i64 sidecar_modified { 0 }; // Only compared
 
     bool operator==(SummaryFile const &) const = default;
 };
@@ -61,13 +68,20 @@ struct ActivitySummary {
     // own: its index among the activity's legs, and its name, "Bike".
     std::optional<u32> leg { };
     std::string        leg_name { };
+    // Where it started: the first record with a position. None indoors,
+    // or without GPS.
+    std::optional<Coordinates> start_position { };
+    // The title as the data panel shows it: a leg's own for a leg. And
+    // for a leg, the whole activity's.
+    std::string title { };
+    std::string activity_title { };
 
     bool operator==(ActivitySummary const &) const = default;
 };
 
 using ActivitySummaries = std::vector<ActivitySummary>;
 
-constexpr int SummariesVersion = 5;
+constexpr int SummariesVersion = 6;
 // Read at a time by the job, which other jobs can run between.
 constexpr size_t SummaryChunk = 50;
 
@@ -89,14 +103,15 @@ struct SummaryWork {
 // drop out. All of a multisport file's legs' summaries stay or go.
 [[nodiscard]] SummaryWork plan_update(ActivitySummaries const &summaries, std::vector<SummaryFile> const &files);
 
-// The store's FIT files, by start time, with their sizes and times.
+// The store's FIT files, by start time, with their and their sidecars'
+// sizes and times.
 StorageResult<std::vector<SummaryFile>> summary_files(Storage const &storage);
 // One of them.
 StorageResult<SummaryFile> summary_file(Storage const &storage, fs::path const &fit);
 
 // Reads a FIT file's summary, with its records, for the NP and the heart
-// rate: one, or one per leg of a multisport file. A file that can't be
-// read gets one without a sport.
+// rate, and its titles from the sidecar: one, or one per leg of a
+// multisport file. A file that can't be read gets one without a sport.
 [[nodiscard]] ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file);
 
 // The activity in `file`, relative to the activity directory,

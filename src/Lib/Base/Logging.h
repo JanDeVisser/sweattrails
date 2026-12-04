@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <set>
@@ -98,7 +99,9 @@ public:
     void logmsg(LogMessage<T> const &msg, Args const &...args)
     {
         std::lock_guard<std::mutex> const lock(g_logging_mutex);
-        if (msg.category.empty() || !enabled(msg.category)) {
+        // TRACE picks the categories whose traces and info are wanted:
+        // warnings and worse are always wanted.
+        if (msg.level < LogLevel::Warning && (msg.category.empty() || !enabled(msg.category))) {
             return;
         }
         if (msg.level >= m_level) {
@@ -117,6 +120,7 @@ public:
             auto prefix = std::format("{:<24}:{:<20}:{:<5}:", file_line, msg.function, LogLevel_name(msg.level));
             auto message = std::vformat(msg.message, std::make_format_args(args...));
             print_message(message);
+            write_to_file(prefix, message);
         }
     }
 
@@ -153,9 +157,14 @@ public:
 private:
     Logger();
 
+    // To the file LOGFILE, or --logfile, names, if any: with the time and
+    // where it's from, as an app started from the Finder has no stderr.
+    void write_to_file(std::string_view prefix, std::string_view message);
+
     std::set<std::string_view> m_categories { };
     LogLevel                   m_level { LogLevel::Trace };
     std::string                m_logfile { };
+    std::ofstream              m_log { };
     bool                       m_all_enabled { false };
 };
 

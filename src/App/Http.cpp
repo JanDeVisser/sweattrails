@@ -20,6 +20,12 @@ namespace ST {
 
 namespace {
 
+// libcurl's progress callback: non-zero aborts the transfer.
+int abort_on_stop(void *stop, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+{
+    return static_cast<std::stop_token const *>(stop)->stop_requested() ? 1 : 0;
+}
+
 size_t append_body(char *data, size_t size, size_t count, void *body)
 {
     static_cast<std::string *>(body)->append(data, size * count);
@@ -134,8 +140,14 @@ std::expected<HttpResponse, LibCError> http_fetch(HttpRequest const &request)
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, header_list.get());
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, UserAgent);
     curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 60L);
-    curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 1L);
+    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, request.timeout);
+    if (request.stop.stop_possible()) {
+        curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, abort_on_stop);
+        curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &request.stop);
+        curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
+    } else {
+        curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 1L);
+    }
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, append_body);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response.body);
     curl_easy_setopt(curl.get(), CURLOPT_HEADERFUNCTION, append_header);

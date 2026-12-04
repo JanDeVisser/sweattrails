@@ -289,6 +289,39 @@ Cmd+I (Ctrl+I off macOS) shows the activity's file, the device that
 recorded it and its sensors. F shows the file in the Finder, and C, or
 a click on the file's name, copies its full path to the clipboard.
 
+## Asking for activities
+
+Ctrl+F asks for activities in plain words, such as "runs in Toronto
+last year", "long runs in the last three months" or "hilly rides over
+80 km". Claude, Anthropic's model, turns the question into a search,
+and SweatTrails lists the activities that match, newest first, as
+Ctrl+M does, with the year. Enter shows the one selected, typing
+filters the titles, and Escape closes the list. The list's title says
+how Claude read the question, with the numbers it chose for words such
+as "long" or "hilly": ask again with your own ("long runs over 25 km")
+to change them.
+
+A search can ask for sports, dates, a place, distance, moving time,
+climbing, and words in the title. A place is matched on where the
+activity started, so indoor activities are never near one. A
+triathlon is found by any of its legs. Questions that need the data,
+such as "my fastest 10k this year", can't be asked yet.
+
+Ctrl+F again opens with the last question, selected: type a new one, or
+press Enter to see its results again without asking Claude.
+
+Only the question goes to Anthropic, with today's date and the names of
+the sports you do: nothing about your activities. It needs an Anthropic
+API key (from https://console.anthropic.com), in `settings.json`:
+
+```json
+"anthropic": { "api_key": "sk-ant-..." }
+```
+
+or in the environment variable `ANTHROPIC_API_KEY`, which wins. The
+model is Claude Haiku, which is fast and cheap; `"anthropic": { "model":
+"..." }` picks another.
+
 ## Filling a gap
 
 If you stopped your watch, at a traffic light say, and forgot to start
@@ -305,7 +338,8 @@ moving time, go up by the gap's.
 
 A Wahoo ELEMNT that was paused keeps logging where it is, and the map
 shows that track dashed. If you rode on without starting it again,
-Ctrl+F, "Fill the gaps from the paused track", fills the gaps with that
+Ctrl+Alt+F (Ctrl+Option+F on a Mac), "Fill the gaps from the paused
+track", fills the gaps with that
 track, without another file: it asks as a drop does, and the gap's
 distance is the length of the track's path. A pause where you stood
 still isn't a gap, and stays dashed.
