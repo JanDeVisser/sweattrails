@@ -522,6 +522,29 @@ void SweatTrails::job_read_gear_picks(Job::Payload const &data)
     the->notify<NotificationType::GearPicksRead>(GearPicksRead { .picks = std::move(picks) });
 }
 
+// A chunk of a backup, then the next, so that other jobs can run in
+// between: a first backup copies hundreds of megabytes.
+void SweatTrails::job_backup(Job::Payload const &data)
+{
+    constexpr size_t FilesPerChunk = 200;
+    auto const       run = std::get<pBackupRun>(data);
+    auto const       the = SweatTrails::the();
+    run->step(FilesPerChunk, static_cast<i64>(std::time(nullptr)));
+    // Only while it copies: a check that has nothing to do says nothing.
+    if (run->folder && !run->plan.copy.empty()) {
+        the->notify_latest<NotificationType::BackingUp>(BackingUp {
+            .name = destination_name(run->destinations[run->next]),
+            .done = run->next_copy,
+            .total = run->plan.copy.size(),
+        });
+    }
+    if (!run->done()) {
+        the->schedule<JobType::Backup>(run);
+        return;
+    }
+    the->notify<NotificationType::BackupDone>(BackupDone { .reports = run->reports, .automatic = run->automatic });
+}
+
 void SweatTrails::job_group_recordings(Job::Payload const &data)
 {
     group_recordings_chunk(SweatTrails::the(), std::get<GroupingProgress>(data));
@@ -982,6 +1005,43 @@ void SweatTrails::process_input()
     if (describe_at && !describing && static_cast<i64>(std::time(nullptr)) >= *describe_at) {
         describe_from_strava();
     }
+    // At the first frame, and then every hour: the backup itself passes
+    // over the destinations backed up in the last day, so that one that
+    // was missing is backed up soon after it's back.
+    if (auto const now = static_cast<i64>(std::time(nullptr)); now >= backup_check_at) {
+        constexpr i64 BackupCheck = 60 * 60;
+        backup_check_at = now + BackupCheck;
+        back_up(true);
+    }
+}
+
+void SweatTrails::back_up(bool automatic)
+{
+    if (backing_up) {
+        if (!automatic) {
+            set_status("A backup is running already");
+        }
+        return;
+    }
+    if (!backup_error.empty() || backup_to.empty()) {
+        if (!automatic) {
+            message_box(backup_error.empty()
+                    ? std::format("There's nowhere to back up to. Put the folders in {}, as\n\n"
+                                  "\"backup\": {{ \"to\": [\"icloud\", \"google-drive\"] }}\n\n"
+                                  "Each is \"icloud\" for iCloud Drive, \"google-drive\" for Google Drive for desktop, or a folder's path.",
+                          (user_config_dir / "settings.json").string())
+                    : std::format("In the settings, {}. SweatTrails doesn't back up until it's fixed.", backup_error));
+        }
+        return;
+    }
+    backing_up = true;
+    schedule<JobType::Backup>(std::make_shared<BackupRun>(BackupRun {
+        .sources = { .data = storage.data_dir, .config = user_config_dir, .state = user_state_dir(app_name) },
+        .places = system_places(),
+        .computer = computer_name(),
+        .destinations = backup_to,
+        .automatic = automatic,
+    }));
 }
 
 void SweatTrails::describe_from_strava()
@@ -1712,6 +1772,7 @@ std::vector<MenuItem> menu_items(pSweatTrails const &sweattrails)
         item("Best power", "st-show-power", !on_totals(Graph::Curve, VolumeSport::Cycling)),
         item("Best pace", "st-show-pace", !on_totals(Graph::Curve, VolumeSport::Running)),
         item("Gear", "st-gear-list", !sweattrails->showing_gear()),
+        item("Back up now", "st-backup-now", !sweattrails->backing_up),
         item("Quit", "st-quit", true),
     };
 }
@@ -1730,6 +1791,11 @@ void cmd_gear_list(pSweatTrails const &sweattrails, JSONValue const &)
     sweattrails->gear_screen->set_summaries(sweattrails->summaries);
     sweattrails->schedule<JobType::ReadGearPicks>(GearPicksRequest { .summaries = sweattrails->summaries });
     sweattrails->show_gear(true);
+}
+
+void cmd_backup_now(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    sweattrails->back_up(false);
 }
 
 void cmd_gear_close(pSweatTrails const &sweattrails, JSONValue const &)
@@ -2910,6 +2976,34 @@ void SweatTrails::notif_gear_picks_read(Notification::Payload const &data)
     SweatTrails::the()->gear_screen->set_picks(std::get<GearPicksRead>(data).picks);
 }
 
+void SweatTrails::notif_backing_up(Notification::Payload const &data)
+{
+    auto const &backing_up = std::get<BackingUp>(data);
+    SweatTrails::the()->set_status(std::format("Backing up to {}: {} of {} files", backing_up.name,
+        integer_to_string(backing_up.done, 10, ','), integer_to_string(backing_up.total, 10, ',')));
+}
+
+void SweatTrails::notif_backup_done(Notification::Payload const &data)
+{
+    auto const &done = std::get<BackupDone>(data);
+    auto const  the = SweatTrails::the();
+    the->backing_up = false;
+    auto const problems = backup_problems(done.reports);
+    auto       reports = done.reports;
+    if (done.automatic) {
+        if (problems == the->backup_problems_said) {
+            std::erase_if(reports, [](DestinationReport const &report) { return !report.error.empty(); });
+        }
+        the->backup_problems_said = problems;
+    }
+    if (auto const summary = backup_summary(reports); !summary.empty()) {
+        the->set_status(summary);
+    }
+    if (!done.automatic && !problems.empty()) {
+        message_box(problems);
+    }
+}
+
 void SweatTrails::notif_summaries_updated(Notification::Payload const &data)
 {
     auto const &updated = std::get<SummariesUpdated>(data);
@@ -3315,6 +3409,11 @@ void SweatTrails::initialize()
     } else {
         prefer_error = prefer.error();
     }
+    if (auto const to = decode_backup(settings.get("backup")); to) {
+        backup_to = *to;
+    } else {
+        backup_error = to.error();
+    }
 
     bus.add_task<SweatTrails>("st-force-quit", self(), cmd_force_quit)
         .titled("Quit without asking")
@@ -3426,6 +3525,8 @@ void SweatTrails::initialize()
     // No key: from the palette and the menu, as it isn't often looked at.
     bus.add_task<SweatTrails>("st-gear-list", self(), cmd_gear_list)
         .titled("Gear: list");
+    bus.add_task<SweatTrails>("st-backup-now", self(), cmd_backup_now)
+        .titled("Back up now");
     bus.add_task<SweatTrails>("st-gear-close", self(), cmd_gear_close)
         .titled("Gear: back to the activity")
         .bind(KeyCombo { KEY_ESCAPE, KModNone })
@@ -3612,6 +3713,9 @@ void SweatTrails::initialize()
     }
     if (!prefer_error.empty()) {
         message_box(std::format("In the settings, {}. SweatTrails chooses the longest recording of an activity as its main one.", prefer_error));
+    }
+    if (!backup_error.empty()) {
+        message_box(std::format("In the settings, {}. SweatTrails doesn't back up until it's fixed.", backup_error));
     }
 }
 

@@ -25,6 +25,7 @@
 #include <Zwift.h>
 #include <overlay/OverlayRender.h>
 #include <storage/Activity.h>
+#include <storage/Backup.h>
 #include <storage/Download.h>
 #include <storage/Garmin.h>
 #include <storage/Gear.h>
@@ -170,6 +171,10 @@ struct DescribingProgress {
     std::optional<StravaUsage>              usage { };
 };
 
+// The Backup job, a chunk at a time: the backup, shared by the chunks.
+// See specs/71-backups.md.
+using pBackupRun = std::shared_ptr<BackupRun>;
+
 #define JOBTYPE(S)                             \
     S(FindCurrentFolder, std::monostate)       \
     S(FindNewestActivity, FindNewest)          \
@@ -188,7 +193,8 @@ struct DescribingProgress {
     S(DescribeFromStrava, DescribingProgress)  \
     S(DeleteActivity, DeleteRequest)           \
     S(UploadToStrava, StravaUploadJob)         \
-    S(ReadGearPicks, GearPicksRequest)
+    S(ReadGearPicks, GearPicksRequest)         \
+    S(Backup, pBackupRun)
 
 enum class JobType {
     JOBTYPE(ENUMVALUE2)
@@ -333,6 +339,20 @@ struct GearPicksRead {
     GearPicks picks { };
 };
 
+// Sent by the Backup job as it copies files to a destination: how many of
+// those to copy it has.
+struct BackingUp {
+    std::string name { };
+    size_t      done { 0 };
+    size_t      total { 0 };
+};
+
+// Sent when the Backup job is done: how it went at each destination.
+struct BackupDone {
+    std::vector<DestinationReport> reports { };
+    bool                           automatic { false };
+};
+
 // What the FindNewestActivity job at startup found.
 struct StoreChecked {
     bool empty { false };
@@ -362,7 +382,9 @@ struct StoreChecked {
     S(WeatherArrived, WeatherArrived)               \
     S(Uploading, Uploading)                         \
     S(UploadedToStrava, UploadReport)               \
-    S(GearPicksRead, GearPicksRead)
+    S(GearPicksRead, GearPicksRead)                 \
+    S(BackingUp, BackingUp)                         \
+    S(BackupDone, BackupDone)
 
 enum class NotificationType {
     NOTIFICATIONTYPE(ENUMVALUE2)
@@ -397,6 +419,7 @@ struct SweatTrails : public Main<Job, Notification> {
     static void job_delete_activity(Job::Payload const &data);
     static void job_upload_to_strava(Job::Payload const &data);
     static void job_read_gear_picks(Job::Payload const &data);
+    static void job_backup(Job::Payload const &data);
 
     // The payload variant starts with a std::monostate, so a job type's
     // payload comes one after its value.
@@ -424,6 +447,7 @@ struct SweatTrails : public Main<Job, Notification> {
                 job_delete_activity,
                 job_upload_to_strava,
                 job_read_gear_picks,
+                job_backup,
             });
     }
 
@@ -457,6 +481,8 @@ struct SweatTrails : public Main<Job, Notification> {
     static void notif_uploading(Notification::Payload const &data);
     static void notif_uploaded_to_strava(Notification::Payload const &data);
     static void notif_gear_picks_read(Notification::Payload const &data);
+    static void notif_backing_up(Notification::Payload const &data);
+    static void notif_backup_done(Notification::Payload const &data);
 
     template<NotificationType Type>
     static Notification make_notification(auto data)
@@ -488,6 +514,8 @@ struct SweatTrails : public Main<Job, Notification> {
                 notif_uploading,
                 notif_uploaded_to_strava,
                 notif_gear_picks_read,
+                notif_backing_up,
+                notif_backup_done,
             });
     }
 
@@ -579,6 +607,18 @@ struct SweatTrails : public Main<Job, Notification> {
     // Why gear.json can't be read, as it was last read: a new error gets
     // a message box, one said before only the status line.
     std::string gear_error { };
+    // From the settings' `backup.to`, or why it can't be read, in which
+    // case nothing is backed up. See specs/71-backups.md.
+    std::vector<std::string> backup_to { };
+    std::string              backup_error { };
+    // From scheduling a backup until it's done, so that there's one at a
+    // time, and when to see next whether a destination is due. Only used
+    // on the UI thread.
+    bool backing_up { false };
+    i64  backup_check_at { 0 };
+    // What went wrong in the last automatic backup: the same again, such
+    // as a disk that stays unplugged, isn't said again every hour.
+    std::string backup_problems_said { };
 
     SweatTrails();
     static pSweatTrails the();
@@ -621,7 +661,11 @@ struct SweatTrails : public Main<Job, Notification> {
     void update_summaries();
     // Starts fetching Strava's descriptions in the background, unless it's
     // doing that already, or Strava isn't set up for it.
-    void               describe_from_strava();
+    void describe_from_strava();
+    // Backs up to the destinations in the settings, unless a backup is
+    // running. The automatic backup only backs up to those that weren't in
+    // the last day, and only says what it did.
+    void               back_up(bool automatic);
     [[nodiscard]] bool showing_summaries() const;
     void               show_summaries(bool on);
     [[nodiscard]] bool showing_gear() const;
