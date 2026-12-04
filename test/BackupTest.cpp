@@ -450,6 +450,41 @@ void test_unreadable_source_doesnt_wipe_the_backup()
     CHECK_EQ(read(f.folder() / "activity" / "2026" / "01" / "run.fit"), "fit");
 }
 
+// A part of the store that can't be looked at isn't taken for gone.
+void test_unseen_source_doesnt_wipe_the_backup()
+{
+    Fixture f;
+    auto    first = f.run();
+    finish(first);
+    fs::permissions(f.sources.data, fs::perms::owner_exec, fs::perm_options::remove);
+    auto again = f.run();
+    finish(again);
+    fs::permissions(f.sources.data, fs::perms::owner_exec, fs::perm_options::add);
+    CHECK(!again.reports.front().error.empty());
+    CHECK_EQ(read(f.folder() / "activity" / "2026" / "01" / "run.fit"), "fit");
+    CHECK_EQ(read(f.folder() / "gear.json"), "gear");
+}
+
+// A data directory without activities, such as one that's missing, doesn't
+// empty a backup that has them.
+void test_store_without_activities_doesnt_wipe_the_backup()
+{
+    Fixture f;
+    auto    first = f.run();
+    finish(first);
+    fs::remove_all(f.sources.data / "activity");
+    auto again = f.run();
+    finish(again);
+    CHECK(again.reports.front().error.contains("no activities"));
+    CHECK_EQ(read(f.folder() / "activity" / "2026" / "01" / "run.fit"), "fit");
+
+    // Without activities in the backup either, it's backed up as usual.
+    fs::remove_all(f.folder() / "activity");
+    auto empty = f.run();
+    finish(empty);
+    CHECK(empty.reports.front().error.empty());
+}
+
 // A clock that was wrong once leaves a time in the future in the marker.
 void test_marker_from_the_future_doesnt_silence_the_backup()
 {
@@ -515,6 +550,8 @@ int main()
     test_mirror_stays_in_the_machines_folder();
     test_unreadable_source_doesnt_wipe_the_backup();
     test_marker_from_the_future_doesnt_silence_the_backup();
+    test_unseen_source_doesnt_wipe_the_backup();
+    test_store_without_activities_doesnt_wipe_the_backup();
     test_cut_off_backup_carries_on();
     test_foreign_folder_is_left_alone();
     return test_result();

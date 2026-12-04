@@ -417,6 +417,13 @@ std::expected<std::vector<FileState>, LibCError> list_sources(BackupSources cons
         auto const      path = sources.dir(entry.root) / entry.name;
         std::error_code ec { };
         auto const      status = fs::status(path, ec);
+        if (status.type() == fs::file_type::not_found) {
+            continue;
+        }
+        // Not taken for gone: the plan would remove its copy.
+        if (ec) {
+            return std::unexpected(LibCError { "Can't read {}: {}", path.string(), ec.message() });
+        }
         if (fs::is_directory(status)) {
             TRY(list_files(path, entry.name, files));
         } else if (fs::is_regular_file(status)) {
@@ -516,6 +523,24 @@ std::expected<void, LibCError> remove_from(fs::path const &folder, fs::path cons
 
 namespace {
 
+bool has_activities(std::vector<FileState> const &files)
+{
+    return std::ranges::any_of(files, [](FileState const &file) { return *file.relative.begin() == "activity"; });
+}
+
+// A data directory without activities, when the backup has them, is much
+// more likely one that's missing, or the wrong one, than a store whose
+// activities were all removed: deleting moves them to deleted/. The backup
+// isn't emptied for it.
+std::optional<std::string> losing_activities(std::vector<FileState> const &sources, std::vector<FileState> const &backup)
+{
+    if (has_activities(sources) || !has_activities(backup)) {
+        return { };
+    }
+    return std::string { "SweatTrails has no activities, but the backup has: it would remove them all. "
+                         "If that's what you want, remove the backup's activity folder" };
+}
+
 void end_destination(BackupRun &run, DestinationReport report)
 {
     run.reports.push_back(std::move(report));
@@ -553,6 +578,9 @@ void start_destination(BackupRun &run, i64 now)
     auto const backup = list_backup(*folder);
     if (!backup) {
         return fail(backup.error().to_string());
+    }
+    if (auto const problem = losing_activities(*sources, *backup); problem) {
+        return fail(*problem);
     }
     run.plan = plan_mirror(*sources, *backup);
     if (auto const marked = mark_started(*folder); !marked) {
