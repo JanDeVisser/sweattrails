@@ -5,7 +5,10 @@
  */
 
 #include <cstdint>
+#include <format>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <JSON.h>
 
@@ -118,6 +121,49 @@ void test_comments()
         CHECK_EQ(json->try_get<std::string>("b").value_or(""), "// not a comment");
     }
 }
+// The string in `{ "s": <text> }`, or "<error>".
+std::string string_in(std::string_view text)
+{
+    auto const json = JSONValue::deserialize(std::format(R"({{ "s": {} }})", text));
+    if (!json) {
+        return "<error>";
+    }
+    return json->try_get<std::string>("s").value_or("<error>");
+}
+
+// Every escape JSON has, each read once: "\\n" is a backslash and an n.
+void test_reading_escapes()
+{
+    CHECK_EQ(string_in(R"("a\\b")"), R"(a\b)");
+    CHECK_EQ(string_in(R"("\\\"Union St\\\"")"), R"(\"Union St\")");
+    CHECK_EQ(string_in(R"("\\n")"), R"(\n)");
+    CHECK_EQ(string_in(R"("\"\/\b\f\n\r\t")"), "\"/\b\f\n\r\t");
+    CHECK_EQ(string_in(R"("café — 😀")"), "café — 😀");
+    // A JSON string can't have \', but the files SweatTrails wrote may.
+    CHECK_EQ(string_in(R"("it\'s")"), "it's");
+    CHECK_EQ(string_in(R"("\u12")"), "<error>");
+    CHECK_EQ(string_in(R"("\q")"), "<error>");
+}
+
+// What's written reads back as it was, and is JSON another reader takes:
+// Claude's answer, inside the API's, is a string with escapes in it.
+void test_writing_escapes()
+{
+    for (std::string const text : std::vector<std::string> { R"(a\b)", R"({"explanation": "Titles with \"Union St\""})", "tab\there\nnew line", std::string { "\x01 bell" } + "\x07", R"(\n)" }) {
+        auto json = JSONValue::object();
+        json.set("s", JSONValue { text });
+        auto const written = json.serialize();
+        auto const read = JSONValue::deserialize(written);
+        CHECK(read.has_value());
+        if (read) {
+            CHECK_EQ(read->try_get<std::string>("s").value_or("<error>"), text);
+        }
+    }
+    auto json = JSONValue::object();
+    json.set("s", JSONValue { std::string { "a\\b\x01" } });
+    CHECK_EQ(json.serialize(), R"({ "s": "a\\b\u0001" })");
+}
+
 }
 
 int main()
@@ -129,5 +175,7 @@ int main()
     test_not_numbers();
     test_erase();
     test_comments();
+    test_reading_escapes();
+    test_writing_escapes();
     return ST::Test::test_result();
 }

@@ -6,6 +6,8 @@
 
 #include <charconv>
 #include <expected>
+#include <format>
+#include <optional>
 
 #include <FileIO.h>
 #include <JSON.h>
@@ -15,6 +17,136 @@
 namespace ST {
 
 using namespace std::literals;
+
+namespace {
+
+// A string as JSON has it, between its quotes: a backslash, a quote and
+// the control characters escaped.
+std::string escape(std::string_view text)
+{
+    std::string ret;
+    for (auto const ch : text) {
+        switch (ch) {
+        case '"':
+            ret += R"(\")";
+            break;
+        case '\\':
+            ret += R"(\\)";
+            break;
+        case '\n':
+            ret += R"(\n)";
+            break;
+        case '\r':
+            ret += R"(\r)";
+            break;
+        case '\t':
+            ret += R"(\t)";
+            break;
+        default:
+            if (static_cast<unsigned char>(ch) < 0x20) {
+                ret += std::format("\\u{:04x}", static_cast<unsigned>(ch));
+            } else {
+                ret += ch;
+            }
+        }
+    }
+    return ret;
+}
+
+void append_utf8(std::string &out, char32_t code_point)
+{
+    if (code_point < 0x80) {
+        out += static_cast<char>(code_point);
+    } else if (code_point < 0x800) {
+        out += static_cast<char>(0xC0 | (code_point >> 6));
+        out += static_cast<char>(0x80 | (code_point & 0x3F));
+    } else if (code_point < 0x10000) {
+        out += static_cast<char>(0xE0 | (code_point >> 12));
+        out += static_cast<char>(0x80 | ((code_point >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (code_point & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (code_point >> 18));
+        out += static_cast<char>(0x80 | ((code_point >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((code_point >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (code_point & 0x3F));
+    }
+}
+
+// The four hex digits of a \u escape at `at`.
+std::optional<char32_t> hex4(std::string_view text, size_t at)
+{
+    if (at + 4 > text.size()) {
+        return { };
+    }
+    unsigned   value { 0 };
+    auto const digits = text.substr(at, 4);
+    auto const [end, ec] = std::from_chars(digits.data(), digits.data() + 4, value, 16);
+    if (ec != std::errc { } || end != digits.data() + 4) {
+        return { };
+    }
+    return static_cast<char32_t>(value);
+}
+
+// The string between a JSON string's quotes, with each escape read once:
+// "\\n" is a backslash and an n. Also \', which isn't JSON, but which
+// files SweatTrails wrote may have. None for an escape that isn't one.
+std::optional<std::string> unescape(std::string_view text)
+{
+    std::string ret;
+    for (size_t ix = 0; ix < text.size(); ++ix) {
+        if (text[ix] != '\\') {
+            ret += text[ix];
+            continue;
+        }
+        if (++ix >= text.size()) {
+            return { };
+        }
+        switch (text[ix]) {
+        case '"':
+        case '\\':
+        case '/':
+        case '\'':
+            ret += text[ix];
+            break;
+        case 'b':
+            ret += '\b';
+            break;
+        case 'f':
+            ret += '\f';
+            break;
+        case 'n':
+            ret += '\n';
+            break;
+        case 'r':
+            ret += '\r';
+            break;
+        case 't':
+            ret += '\t';
+            break;
+        case 'u': {
+            auto code_point = hex4(text, ix + 1);
+            if (!code_point) {
+                return { };
+            }
+            ix += 4;
+            // A character past U+FFFF is two escapes, a surrogate pair.
+            if (*code_point >= 0xD800 && *code_point < 0xDC00 && text.substr(ix + 1, 2) == R"(\u)") {
+                if (auto const low = hex4(text, ix + 3); low && *low >= 0xDC00 && *low < 0xE000) {
+                    code_point = 0x10000 + ((*code_point - 0xD800) << 10) + (*low - 0xDC00);
+                    ix += 6;
+                }
+            }
+            append_utf8(ret, *code_point);
+            break;
+        }
+        default:
+            return { };
+        }
+    }
+    return ret;
+}
+
+}
 
 [[nodiscard]] std::string JSONValue::to_string() const
 {
@@ -70,12 +202,7 @@ using namespace std::literals;
     case JSONType::Boolean:
         return to_string();
     case JSONType::String: {
-        auto s = to_string();
-        replace_all(s, "\r", R"(\r)");
-        replace_all(s, "\n", R"(\n)");
-        replace_all(s, "\t", R"(\t)");
-        replace_all(s, "\"", R"(\")");
-        return "\"" + s + "\"";
+        return "\"" + escape(to_string()) + "\"";
     }
     case JSONType::Array: {
         auto const &array = std::get<Array>(m_value);
@@ -258,16 +385,16 @@ std::expected<JSONValue, JSONError> decode_value(JSONLexer &lexer, std::string_v
             });
         }
         trace(JSON, "decode_string({})", token);
-        if (token.location.length > 2) {
-            std::string qstr { str.substr(token.location.index + 1, token.location.length - 2) };
-            replace_all(qstr, R"(\r)", "\r"sv);
-            replace_all(qstr, R"(\n)", "\n"sv);
-            replace_all(qstr, R"(\t)", "\t"sv);
-            replace_all(qstr, R"(\")", R"(")");
-            replace_all(qstr, R"(\')", "'"sv);
-            return { qstr };
+        auto unescaped = unescape(str.substr(token.location.index + 1, token.location.length - 2));
+        if (!unescaped) {
+            return std::unexpected(JSONError {
+                JSONError::Code::SyntaxError,
+                "Bad escape in a string",
+                static_cast<int>(token.location.line),
+                static_cast<int>(token.location.column),
+            });
         }
-        return std::string { };
+        return std::move(*unescaped);
     };
 
     auto expect_symbol = [&lexer](int sym) -> Error<JSONError> {

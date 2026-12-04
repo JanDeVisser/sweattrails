@@ -127,6 +127,18 @@ void test_answer()
     }
 }
 
+// Quotes in the explanation are escaped in Claude's JSON, which is
+// escaped again in the API's: Jan's "Union St" question.
+void test_answer_with_quotes()
+{
+    auto const search = parse_search_answer(answer(R"({"explanation":"Searching activity titles for \"Union St\", since the city is unknown and I can't place the street on a map.","from":null,"max_ascent_m":null,"max_distance_km":null,"max_moving_minutes":null,"min_ascent_m":null,"min_distance_km":null,"min_moving_minutes":null,"near":null,"sports":[],"title_words":["Union St"],"to":null})"));
+    CHECK(search.has_value());
+    if (search) {
+        CHECK(search->explanation.starts_with(R"(Searching activity titles for "Union St", since)"));
+        CHECK_EQ(search->title_words, (std::vector<std::string> { "Union", "St" }));
+    }
+}
+
 void test_unreachable()
 {
     auto const offline = parse_search_answer(std::unexpected(LibCError { std::string { "Couldn't resolve host name" } }));
@@ -191,6 +203,7 @@ int main()
     test_settings();
     test_request();
     test_answer();
+    test_answer_with_quotes();
     test_unreachable();
     test_unreadable();
     test_ask();
