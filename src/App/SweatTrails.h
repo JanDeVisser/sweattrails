@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <thread>
@@ -571,8 +572,12 @@ struct SweatTrails : public Main<Job, Notification> {
     // thread.
     ActivitySummaries summaries { };
     // From scheduling the UpdateSummaries job until its last chunk, so that
-    // there's one at a time. Only used by jobs, and to schedule one.
-    std::atomic<bool> updating_summaries { false };
+    // there's one at a time. And whether it was asked for again while it
+    // ran, which may have looked at the store before the change: a
+    // rename's title would be missed. Both under the mutex.
+    std::mutex summaries_mutex { };
+    bool       updating_summaries { false };
+    bool       summaries_again { false };
     // The status line says how far it is.
     bool reading_summaries { false };
     // Ctrl+K: comparing recordings, until Ctrl+K again. Only used on the

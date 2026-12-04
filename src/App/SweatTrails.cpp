@@ -318,6 +318,12 @@ void update_summaries_chunk(pSweatTrails const &the, SummaryProgress progress)
         the->schedule<JobType::UpdateSummaries>(progress);
         return;
     }
+    std::lock_guard lock { the->summaries_mutex };
+    if (the->summaries_again) {
+        the->summaries_again = false;
+        the->schedule<JobType::UpdateSummaries>(SummaryProgress { });
+        return;
+    }
     the->updating_summaries = false;
 }
 
@@ -1498,7 +1504,10 @@ void cmd_rename_activity(pSweatTrails const &sweattrails, JSONValue const &)
     auto save = [activity](pSweatTrails const &st, std::string const &name) {
         if (auto const renamed = activity->activity.rename(name); !renamed) {
             st->set_status(std::format("Couldn't save the name: {}", renamed.error().to_string()));
+            return;
         }
+        // So that asking for activities finds the new name.
+        st->update_summaries();
     };
     input_box(sweattrails, "Name", save, activity->activity.title);
 }
@@ -2862,7 +2871,9 @@ void SweatTrails::notif_login_ended(Notification::Payload const &data)
 void SweatTrails::notif_titles_changed(Notification::Payload const &data)
 {
     auto const &changed = std::get<TitlesChanged>(data);
-    auto const  displayed = SweatTrails::the()->activity_display->activity;
+    // So that asking for activities finds the new names.
+    SweatTrails::the()->update_summaries();
+    auto const displayed = SweatTrails::the()->activity_display->activity;
     if (!displayed) {
         return;
     }
@@ -2933,9 +2944,13 @@ void SweatTrails::update_summaries()
     if (grouping_recordings) {
         return;
     }
-    if (!updating_summaries.exchange(true)) {
-        schedule<JobType::UpdateSummaries>(SummaryProgress { });
+    std::lock_guard lock { summaries_mutex };
+    if (updating_summaries) {
+        summaries_again = true;
+        return;
     }
+    updating_summaries = true;
+    schedule<JobType::UpdateSummaries>(SummaryProgress { });
 }
 
 bool SweatTrails::showing_summaries() const
