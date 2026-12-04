@@ -27,9 +27,14 @@ struct TextLine {
     rune_string text { };
     size_t      cursor { 0 };   // Before text[cursor]
     float       scroll_x { 0 }; // How far the text is scrolled to the left, in pixels
+    // All of the text is selected: typing, pasting, Backspace or Delete
+    // replace it, and moving the cursor drops the selection.
+    bool selected { false };
 
-    // The text, with the cursor at its end.
-    void                      set(std::string_view const &utf8);
+    // The text, with the cursor at its end, not selected.
+    void set(std::string_view const &utf8);
+    // Selects the text, if there is any, with the cursor at its end.
+    void                      select_all();
     [[nodiscard]] std::string utf8() const;
 
     // Types a character at the cursor. Control characters, such as a tab,
@@ -54,6 +59,9 @@ struct TextLine {
     // the font measures them. Never further than the end of the text needs,
     // so that a text getting shorter scrolls back. Returns the new scroll_x.
     float scroll_for(float cursor_x, float text_width, float width);
+
+private:
+    void replace_selection();
 };
 
 }

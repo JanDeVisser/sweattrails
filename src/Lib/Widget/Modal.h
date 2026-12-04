@@ -621,8 +621,15 @@ struct ListBox : public Modal {
     }
 };
 
+// Whether input_box()'s text starts selected, so that typing replaces it:
+// a question asked before, rather than a name to edit.
+enum class InputText {
+    AsIs,
+    Selected,
+};
+
 template<typename C, typename Submit, typename Dismiss = std::nullptr_t>
-void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit fnc, std::string_view const &def = "", Dismiss dismiss = nullptr)
+void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit fnc, std::string_view const &def = "", Dismiss dismiss = nullptr, InputText text = InputText::AsIs)
 {
     using pC = std::shared_ptr<C>;
     struct InputBox : public Modal {
@@ -743,6 +750,9 @@ void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit
             auto const scroll = line.scroll_for(cursor_x, text_width, width - 2);
 
             BeginScissorMode(viewport.x + left, viewport.y + y - 2, width, App::the()->cell().y + 4);
+            if (line.selected) {
+                draw_rectangle_no_normalize(left - scroll, y - 2, text_width, App::the()->cell().y + 2, DARKBLUE);
+            }
             render_text_no_normalize(left - scroll, y, rune_view { line.text }, FontSize::Medium, RAYWHITE);
             double t = GetTime();
             if ((t - floor(t)) < 0.5) {
@@ -753,6 +763,9 @@ void input_box(std::shared_ptr<C> target, std::string_view const &prompt, Submit
     };
     auto const &inputbox = Widget::make<InputBox>(target, prompt, fnc, dismiss);
     inputbox->line.set(def);
+    if (text == InputText::Selected) {
+        inputbox->line.select_all();
+    }
     inputbox->show();
 }
 

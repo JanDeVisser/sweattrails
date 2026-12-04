@@ -84,6 +84,33 @@ void test_editing_keys()
     CHECK_EQ(target->submitted.value_or("<none>"), "lesun");
 }
 
+// A question asked before starts selected: typing replaces it, and Enter
+// on it unchanged submits it.
+void test_selected_text()
+{
+    Test::ScopedTestApp scoped;
+    auto                target = std::make_shared<Target>();
+    input_box(target, "Ask for activities", submit, "runs in Toronto", dismiss, InputText::Selected);
+    if (scoped.app->modals.empty()) {
+        CHECK(!scoped.app->modals.empty());
+        return;
+    }
+    auto box = scoped.app->modals.back();
+    for (auto ch : std::u32string_view { U"rides" }) {
+        box->character(static_cast<int>(ch));
+    }
+    CHECK(box->process_key(KModNone, KEY_ENTER));
+    CHECK_EQ(target->submitted.value_or("<none>"), "rides");
+
+    input_box(target, "Ask for activities", submit, "runs in Toronto", dismiss, InputText::Selected);
+    if (scoped.app->modals.empty()) {
+        CHECK(!scoped.app->modals.empty());
+        return;
+    }
+    CHECK(scoped.app->modals.back()->process_key(KModNone, KEY_ENTER));
+    CHECK_EQ(target->submitted.value_or("<none>"), "runs in Toronto");
+}
+
 void test_escape_dismisses()
 {
     Test::ScopedTestApp scoped;
@@ -159,6 +186,7 @@ int main()
 {
     test_enter_submits_the_text();
     test_editing_keys();
+    test_selected_text();
     test_escape_dismisses();
     test_escape_without_a_dismiss_function();
     test_submit_opens_another_box();

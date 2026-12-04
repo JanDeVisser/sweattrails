@@ -31,6 +31,23 @@ void TextLine::set(std::string_view const &utf8)
     text = to_utf32(utf8).value_or(rune_string { });
     cursor = text.length();
     scroll_x = 0;
+    selected = false;
+}
+
+void TextLine::select_all()
+{
+    selected = !text.empty();
+    cursor = text.length();
+}
+
+// What a selection does before a change: it goes, with the text in it.
+void TextLine::replace_selection()
+{
+    if (selected) {
+        text.clear();
+        cursor = 0;
+        selected = false;
+    }
 }
 
 std::string TextLine::utf8() const
@@ -43,6 +60,7 @@ bool TextLine::insert(rune ch)
     if (!is_code_point(ch) || is_control(ch)) {
         return false;
     }
+    replace_selection();
     text.insert(cursor, 1, ch);
     ++cursor;
     return true;
@@ -51,9 +69,10 @@ bool TextLine::insert(rune ch)
 void TextLine::paste(std::string_view const &utf8)
 {
     auto const pasted = to_utf32(utf8);
-    if (!pasted) {
+    if (!pasted || pasted->empty()) {
         return;
     }
+    replace_selection();
     for (auto ix = 0uz; ix < pasted->length(); ++ix) {
         auto ch = (*pasted)[ix];
         // A line break of \r\n is one space.
@@ -71,6 +90,10 @@ void TextLine::paste(std::string_view const &utf8)
 // as a flag (specs/42-emoji.md).
 void TextLine::backspace()
 {
+    if (selected) {
+        replace_selection();
+        return;
+    }
     auto const start = previous_character(text, cursor, emoji_set(), App::font_has);
     text.erase(start, cursor - start);
     cursor = start;
@@ -78,26 +101,44 @@ void TextLine::backspace()
 
 void TextLine::del()
 {
+    if (selected) {
+        replace_selection();
+        return;
+    }
     text.erase(cursor, next_character(text, cursor, emoji_set(), App::font_has) - cursor);
 }
 
+// Left and Right go to the start or the end of a selection, as text
+// fields do.
 void TextLine::left()
 {
+    if (selected) {
+        selected = false;
+        cursor = 0;
+        return;
+    }
     cursor = previous_character(text, cursor, emoji_set(), App::font_has);
 }
 
 void TextLine::right()
 {
+    if (selected) {
+        selected = false;
+        cursor = text.length();
+        return;
+    }
     cursor = next_character(text, cursor, emoji_set(), App::font_has);
 }
 
 void TextLine::home()
 {
+    selected = false;
     cursor = 0;
 }
 
 void TextLine::end()
 {
+    selected = false;
     cursor = text.length();
 }
 

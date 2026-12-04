@@ -264,8 +264,74 @@ void test_paste_emoji_and_the_ends()
     set_emoji_set(EmojiSet { });
 }
 
+// A selected text goes with what's typed, pasted, or deleted.
+void test_selection_is_replaced()
+{
+    TextLine line;
+    line.set("runs in Toronto");
+    line.select_all();
+    CHECK(line.selected);
+    type(line, U"rides");
+    CHECK(!line.selected);
+    CHECK_EQ(line.utf8(), "rides");
+    CHECK_EQ(line.cursor, 5uz);
+
+    line.select_all();
+    line.paste("long runs");
+    CHECK_EQ(line.utf8(), "long runs");
+    line.select_all();
+    key(line, KEY_BACKSPACE);
+    CHECK_EQ(line.utf8(), "");
+    line.set("hills");
+    line.select_all();
+    key(line, KEY_DELETE);
+    CHECK_EQ(line.utf8(), "");
+}
+
+// Moving the cursor keeps the text: Left and Home go to its start,
+// Right and End to its end.
+void test_moving_drops_the_selection()
+{
+    TextLine line;
+    line.set("runs in Toronto");
+    line.select_all();
+    key(line, KEY_LEFT);
+    CHECK(!line.selected);
+    CHECK_EQ(line.cursor, 0uz);
+    line.select_all();
+    key(line, KEY_RIGHT);
+    CHECK(!line.selected);
+    CHECK_EQ(line.cursor, 15uz);
+    line.select_all();
+    key(line, KEY_HOME);
+    CHECK_EQ(line.cursor, 0uz);
+    type(line, U"long ");
+    CHECK_EQ(line.utf8(), "long runs in Toronto");
+}
+
+// Nothing to select in an empty line; a control character typed, or an
+// empty paste, leaves the selection.
+void test_selection_edge_cases()
+{
+    TextLine line;
+    line.select_all();
+    CHECK(!line.selected);
+    line.set("runs");
+    line.select_all();
+    CHECK(!line.insert(U'\t'));
+    line.paste("");
+    line.paste("\xff\xfe");
+    CHECK(line.selected);
+    CHECK_EQ(line.utf8(), "runs");
+    line.set("rides");
+    CHECK(!line.selected);
+}
+
 int main()
 {
+    test_selection_is_replaced();
+    test_moving_drops_the_selection();
+    test_selection_edge_cases();
     test_emoji_are_one_character();
     test_typing_outside_ascii();
     test_set_and_utf8();
