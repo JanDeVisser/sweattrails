@@ -2334,7 +2334,7 @@ void cmd_fill_gaps(pSweatTrails const &sweattrails, JSONValue const &arguments)
     ask_to_fill(sweattrails, displayed, fills);
 }
 
-// Ctrl+F: fills the gaps of the activity on display with the track its
+// Ctrl+Alt+F: fills the gaps of the activity on display with the track its
 // Wahoo logged while it was paused. See specs/65-fill-from-paused-track.md.
 void cmd_fill_from_paused(pSweatTrails const &sweattrails, JSONValue const &)
 {
