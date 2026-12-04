@@ -256,8 +256,11 @@ std::vector<SearchHit> run_search(ActivitySummaries const &, ActivitySearch cons
   gives one hit per file, the whole activity (its title, multisport
   icon, summed distance and time), newest first. Unreadable files never
   match.
-- The prompt and message texts ("… — 87 activities", "No …") are
-  functions here too, so they're tested.
+- The prompt and message texts are functions here too, so they're
+  tested: "Runs near Toronto in 2025 — 87 activities", and for none,
+  "No activities found: Runs of 18 km or more, since 4 Sep 2026", since
+  turning the explanation into "No runs of …" would need grammar.
+  While the summaries are read, the count says "so far".
 
 ### Asking Claude (`src/App/Claude.h`, new)
 
@@ -283,10 +286,13 @@ std::vector<SearchHit> run_search(ActivitySummaries const &, ActivitySearch cons
 
 ### The app
 
-- A job `AskClaude` (`AskRequest { question, settings, today, sports }`)
-  sends the request; the notification `ClaudeAnswered { question,
-  expected<ActivitySearch, AskError> }` comes back. The UI runs
-  `run_search()` over the summaries it has then.
+- The request goes on a thread of its own, `ask_thread`, as the
+  weather's does, not as a job: jobs run one at a time, and a question
+  would wait behind a download or a backup. One question at a time; one
+  asked meanwhile is asked when the first is answered, whose answer is
+  dropped. The notification `ClaudeAnswered { question, AskResult }`
+  comes back, and the UI runs `run_search()` over the summaries it has
+  then. *(Changed while building: the spec said a job.)*
 - `SweatTrails::last_ask { question, search }`: kept while the app
   runs. Enter on the unchanged question runs the kept search again over
   the summaries (cheap, and a rename since shows).
