@@ -318,7 +318,7 @@ std::optional<i64> last_backup(fs::path const &folder)
         return { };
     }
     auto const finished = json->try_get<std::string>("finished");
-    if (!finished) {
+    if (!finished || json->try_get<bool>("unfinished").value_or(false)) {
         return { };
     }
     auto const time = DateTime::parse_iso8601(*finished);
@@ -326,6 +326,19 @@ std::optional<i64> last_backup(fs::path const &folder)
         return { };
     }
     return static_cast<i64>(time->timestamp);
+}
+
+std::expected<void, LibCError> mark_started(fs::path const &folder)
+{
+    auto const path = folder / BackupMarker;
+    auto       marker = JSONValue::object();
+    if (auto const text = read_file_by_name(path.string()); text) {
+        if (auto json = JSONValue::deserialize(*text); json && json->is_object()) {
+            marker = std::move(*json);
+        }
+    }
+    marker["unfinished"] = JSONValue { true };
+    return write_file_atomically(path, marker.serialize(true) + "\n");
 }
 
 std::expected<void, LibCError> write_marker(fs::path const &folder, i64 finished)
@@ -540,6 +553,9 @@ void start_destination(BackupRun &run, i64 now)
         return fail(backup.error().to_string());
     }
     run.plan = plan_mirror(*sources, *backup);
+    if (auto const marked = mark_started(*folder); !marked) {
+        return fail(std::format("Can't write {}: {}", BackupMarker, marked.error().to_string()));
+    }
     // Removed first, to make room for the copies.
     for (auto const &relative : run.plan.remove) {
         if (auto const removed = remove_from(*folder, relative); !removed) {

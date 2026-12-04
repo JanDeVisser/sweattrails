@@ -115,8 +115,12 @@ struct BackupPlaces {
 // removes files, and the folder may be somewhere like ~/Documents.
 [[nodiscard]] std::expected<fs::path, std::string> claim_folder(fs::path const &destination, std::string_view computer);
 // When the last backup to `folder` finished, a Unix time. None if none
-// did, or the marker can't be read.
-[[nodiscard]] std::optional<i64>             last_backup(fs::path const &folder);
+// did, the one after it didn't finish, or the marker can't be read.
+[[nodiscard]] std::optional<i64> last_backup(fs::path const &folder);
+// Says in the marker that a backup started, so that last_backup() doesn't
+// count the one before it until this one finishes: one cut off is carried
+// on by the next.
+[[nodiscard]] std::expected<void, LibCError> mark_started(fs::path const &folder);
 [[nodiscard]] std::expected<void, LibCError> write_marker(fs::path const &folder, i64 finished);
 [[nodiscard]] std::string                    backup_readme(std::string_view computer);
 

@@ -360,7 +360,7 @@ void test_automatic_skips_fresh()
     CHECK(!stale.reports.front().fresh);
 }
 
-void test_failed_copy_keeps_the_marker()
+void test_failed_copy_is_tried_again()
 {
     Fixture f;
     auto    first = f.run();
@@ -373,9 +373,13 @@ void test_failed_copy_keeps_the_marker()
     auto again = f.run();
     finish(again, 1'800'000'000 + BackupInterval * 2);
     CHECK(!again.reports.front().error.empty());
-    CHECK_EQ(last_backup(f.folder()).value_or(0), 1'800'000'000);
+    // Not finished: the next automatic backup tries again, within the day.
+    CHECK(!last_backup(f.folder()));
     CHECK(!fs::exists(activity / "new.fit"));
     fs::permissions(activity, fs::perms::owner_write, fs::perm_options::add);
+    auto retry = f.run(true);
+    finish(retry, 1'800'000'000 + BackupInterval * 2 + 60);
+    CHECK_EQ(read(activity / "new.fit"), "new");
 }
 
 // The store changes between the chunks of a backup: a file that went since
@@ -506,7 +510,7 @@ int main()
     test_changes_are_mirrored();
     test_missing_destination_doesnt_stop_others();
     test_automatic_skips_fresh();
-    test_failed_copy_keeps_the_marker();
+    test_failed_copy_is_tried_again();
     test_store_changes_between_chunks();
     test_mirror_stays_in_the_machines_folder();
     test_unreadable_source_doesnt_wipe_the_backup();

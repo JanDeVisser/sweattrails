@@ -236,7 +236,10 @@ directories. The app only schedules it and shows what it says.
   must exist), and refuses one that has files but no
   `sweattrails-backup.json`.
 - **`sweattrails-backup.json`**: `{ "finished": "<ISO 8601 UTC>" }`.
-  `last_backup(folder)` reads it.
+  A backup that starts adds `"unfinished": true`, which the one that
+  finishes drops. `last_backup(folder)` reads the time, and gives none
+  while a backup is unfinished, so that one cut off or failed is carried
+  on by the next automatic backup, however recent the one before.
 - **The mirror** is a pure function, `plan_mirror(source, backup)`, over
   two lists of `FileState { relative path, size, modification time }`: the
   files to copy (missing, or different size or time) and the files to
