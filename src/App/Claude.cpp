@@ -1,0 +1,205 @@
+/*
+ * Copyright (c) 2026, Jan de Visser <jan@finiandarcy.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <format>
+
+#include <Date.h>
+#include <Logging.h>
+#include <StringUtil.h>
+
+#include <Claude.h>
+
+namespace ST {
+
+namespace {
+
+constexpr char const MessagesUrl[] = "https://api.anthropic.com/v1/messages";
+constexpr char const ApiVersion[] = "2026-10-21";
+
+// The setting `key` of `"anthropic"`, stripped, if it isn't empty.
+std::optional<std::string> anthropic_setting(JSONValue const &settings, std::string_view key)
+{
+    auto const section = settings.is_object() ? settings.get("anthropic") : std::nullopt;
+    if (!section || !section->is_object()) {
+        return { };
+    }
+    auto const value = section->try_get<std::string>(key);
+    if (!value || strip(*value).empty()) {
+        return { };
+    }
+    return std::string { strip(*value) };
+}
+
+// "Friday 4 December 2026 (2026-12-04)", which Claude works out "last week" from.
+std::string day_text(std::chrono::year_month_day const &day)
+{
+    std::chrono::weekday const weekday { std::chrono::sys_days { day } };
+    return std::format("{:%A} {} {:%B} {} ({:%F})", weekday, static_cast<unsigned>(day.day()), day.month(), static_cast<int>(day.year()), std::chrono::sys_days { day });
+}
+
+// "running, running (trail), cycling".
+std::string sports_text(std::vector<SportCondition> const &sports)
+{
+    return join(sports, ", ", [](SportCondition const &condition) {
+        return condition.sub_sport
+            ? std::format("{} (sub_sport {})", sport_name(condition.sport), sub_sport_name(*condition.sub_sport))
+            : sport_name(condition.sport);
+    });
+}
+
+std::string system_prompt(SearchQuestion const &question)
+{
+    return std::format(
+        R"(You turn a question about the user's sports activities into a search, which an app runs over the user's activities. You don't see the activities.
+
+Today is {}. The user's activities have these sports: {}.
+
+Give only the conditions the question asks for, and null or an empty list for the others. An activity matches when it meets all the conditions given.
+
+- sports: the sports the question is about. A sport without a sub_sport covers all of its sub-sports: "runs" is running, whatever the sub_sport; "trail runs" is running with sub_sport trail.
+- from, to: the first and last day, inclusive, worked out from today. "Last year" is the calendar year before this one; "the last three months" ends today.
+- near: a place's latitude and longitude, and a radius in km that fits the place: a city's is larger than a park's.
+- distance in km, moving time in minutes, climbing (ascent) in metres. For vague words such as "long" or "hilly", choose numbers that suit the sport.
+- title_words: only words the user wants in the title, such as a name in quotes. Not words that are conditions already, such as the sport or the place.
+- explanation: one short line saying how you read the question, with the numbers, places and dates you chose, such as "Runs of 18 km or more, since 4 Sep 2026". Write it in the language of the question.
+
+If the question isn't a search for activities, give no conditions at all, and say in the explanation, in one short line, that you can only search the activities.)",
+        day_text(question.today), sports_text(question.sports));
+}
+
+// The API's own message in an error response, else the status.
+std::string api_error(HttpResponse const &response)
+{
+    if (auto const json = JSONValue::deserialize(response.body); json && json->is_object()) {
+        if (auto const error = json->get("error"); error && error->is_object()) {
+            if (auto const message = error->try_get<std::string>("message"); message) {
+                return std::format("{} (HTTP {})", *message, response.status);
+            }
+        }
+    }
+    return std::format("HTTP {}", response.status);
+}
+
+AskResult unreadable(std::string message, std::string answer)
+{
+    return std::unexpected(AskError { .kind = AskError::Kind::Unreadable, .message = std::move(message), .answer = std::move(answer) });
+}
+
+// The text of the answer's text block: with thinking, there are
+// thinking blocks before it.
+std::optional<std::string> answer_text(JSONValue const &json)
+{
+    auto const content = json.get("content");
+    if (!content || !content->is_array()) {
+        return { };
+    }
+    for (auto ix = 0u; ix < content->size(); ++ix) {
+        auto const &block = (*content)[ix];
+        if (block.try_get<std::string>("type") == "text") {
+            if (auto text = block.try_get<std::string>("text"); text) {
+                return std::move(*text);
+            }
+        }
+    }
+    return { };
+}
+
+}
+
+std::optional<ClaudeSettings> claude_settings(JSONValue const &settings, std::optional<std::string_view> variable)
+{
+    std::optional<std::string> key;
+    if (variable && !strip(*variable).empty()) {
+        key = std::string { strip(*variable) };
+    } else {
+        key = anthropic_setting(settings, "api_key");
+    }
+    if (!key) {
+        return { };
+    }
+    return ClaudeSettings {
+        .api_key = std::move(*key),
+        .model = anthropic_setting(settings, "model").value_or(DefaultClaudeModel),
+    };
+}
+
+HttpRequest search_request(ClaudeSettings const &settings, SearchQuestion const &question)
+{
+    auto format = JSONValue::object();
+    format.set("type", JSONValue { "json_schema" });
+    format.set("schema", search_schema(question.sports));
+    auto output_config = JSONValue::object();
+    output_config.set("format", format);
+    // A small task: little thinking, and a quick answer.
+    output_config.set("effort", JSONValue { "low" });
+
+    auto message = JSONValue::object();
+    message.set("role", JSONValue { "user" });
+    message.set("content", JSONValue { question.question });
+    auto messages = JSONValue::array();
+    messages.append(message);
+
+    auto body = JSONValue::object();
+    body.set("model", JSONValue { settings.model });
+    body.set("max_tokens", JSONValue { 4096 });
+    body.set("system", JSONValue { system_prompt(question) });
+    body.set("messages", messages);
+    body.set("output_config", output_config);
+    return HttpRequest {
+        .method = "POST",
+        .url = MessagesUrl,
+        .headers = {
+            "Content-Type: application/json",
+            std::format("x-api-key: {}", settings.api_key),
+            std::format("anthropic-version: {}", ApiVersion),
+        },
+        .body = body.serialize(),
+        .timeout = ClaudeTimeout,
+    };
+}
+
+AskResult parse_search_answer(std::expected<HttpResponse, LibCError> const &response)
+{
+    if (!response) {
+        return std::unexpected(AskError { .message = response.error().to_string() });
+    }
+    if (response->status != 200) {
+        return std::unexpected(AskError { .message = api_error(*response) });
+    }
+    auto const json = JSONValue::deserialize(response->body);
+    if (!json || !json->is_object()) {
+        return unreadable("The response isn't JSON", response->body);
+    }
+    // A refusal or a cut-off answer may not be the schema's.
+    if (auto const stop = json->try_get<std::string>("stop_reason"); stop != "end_turn") {
+        return unreadable(std::format("It stopped for `{}`", stop.value_or("?")), response->body);
+    }
+    auto const text = answer_text(*json);
+    if (!text) {
+        return unreadable("There's no text in the answer", response->body);
+    }
+    auto const answer = JSONValue::deserialize(*text);
+    if (!answer) {
+        return unreadable("The answer isn't JSON", *text);
+    }
+    auto search = decode_search(*answer);
+    if (!search) {
+        return unreadable(search.error().to_string(), *text);
+    }
+    return std::move(*search);
+}
+
+AskResult ask_claude(HttpFetch const &fetch, ClaudeSettings const &settings, SearchQuestion const &question)
+{
+    auto const request = search_request(settings, question);
+    auto       ret = parse_search_answer(fetch(request));
+    if (!ret && ret.error().kind == AskError::Kind::Unreadable) {
+        warning(ST, "Claude's answer couldn't be read: {}: {}", ret.error().message, ret.error().answer);
+    }
+    return ret;
+}
+
+}
