@@ -285,7 +285,10 @@ bool matches(ActivitySummary const &summary, ActivitySearch const &search)
         || !search.ascent_m.contains(summary.ascent)) {
         return false;
     }
-    return search.title_words.empty() || matches_words(summary.title, join(search.title_words, ' '));
+    // A leg has its own title and the whole's, as the data panel shows
+    // both: "Muskoka swim" finds the swim of "Muskoka 70.3".
+    auto const titles = summary.activity_title.empty() ? summary.title : std::format("{} {}", summary.title, summary.activity_title);
+    return search.title_words.empty() || matches_words(titles, join(search.title_words, ' '));
 }
 
 // The whole activity of the legs of a multisport file, or the one

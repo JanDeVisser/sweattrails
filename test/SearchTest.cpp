@@ -185,6 +185,12 @@ void test_multisport()
         CHECK_EQ(hit.id.name, std::to_string(start + 10500));
     }
 
+    // The whole's title counts too, also with a word from a leg's.
+    ActivitySearch muskoka { .title_words = { "muskoka" }, .explanation = "Muskoka" };
+    CHECK_EQ(starts(run_search(summaries, muskoka)), (std::vector { start }));
+    ActivitySearch muskoka_swim { .title_words = { "muskoka", "swim" }, .explanation = "Muskoka's swim" };
+    CHECK_EQ(starts(run_search(summaries, muskoka_swim)), (std::vector { start }));
+
     ActivitySearch swims { .title_words = { "swim" }, .explanation = "Swims" };
     CHECK_EQ(starts(run_search(summaries, swims)), (std::vector { start }));
     // Two legs match: still once.
