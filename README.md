@@ -196,7 +196,7 @@ Clicking "for commands" at the right of the status bar opens it too.
 
 The bar at the top of the window has a menu button at the left. Its
 menu has an item for each screen and view: Activities, Totals, Year to
-date, Fitness, Best power, Best pace and Gear, and Quit. They go to
+date, Fitness, Best power, Best pace and Gear, and Back up now and Quit. They go to
 their screen or view from wherever you are, where Ctrl+T, G, F and P
 toggle it; the item of what's on display is greyed. They're in the
 palette too, as "Show fitness" and the like.
@@ -423,6 +423,38 @@ downloads from Garmin Connect and Wahoo, "Everything" too, and importing
 Strava's export, skip an activity that's in it. Once you empty it, they
 may fetch those activities again. A file you put in the inbox yourself
 is filed even if it was deleted: the copy in `deleted/` stays.
+
+## Backups
+
+SweatTrails keeps a copy of its data in folders you pick, such as iCloud
+Drive or Google Drive, so that a dead disk or a lost laptop doesn't lose
+your activities and what you did to them. Set the folders in
+`settings.json`:
+
+```json
+"backup": { "to": ["icloud", "google-drive"] }
+```
+
+Each is `"icloud"` for iCloud Drive, `"google-drive"` for My Drive in
+Google Drive for desktop (with one account signed in), or the path of
+any other folder, such as an external disk or Dropbox; a leading `~` is
+your home directory. SweatTrails doesn't talk to iCloud or Google: their
+apps sync the folders. A folder that isn't there, such as a disk that
+isn't plugged in, isn't made.
+
+SweatTrails backs up when it starts, and then once a day, to each folder
+whose last backup is more than a day old; **Back up now**, in the menu
+and the palette, backs up straight away. The backup goes into
+`SweatTrails Backup/<computer name>/` in each folder, a folder per
+computer. It holds the activities, deleted ones too, with your names,
+descriptions, laps and gear, and the settings, the gear and the overlay
+layouts. The summaries and the map tiles are rebuilt instead, and the
+logins' tokens are left out. Only what changed is copied, and what's gone
+from SweatTrails is removed from the backup too, so it's always a copy
+of SweatTrails as it is: it doesn't keep older versions.
+
+To restore, quit SweatTrails and copy the backup's files back, as
+`README.txt` in the backup's folder says.
 
 ## Totals
 
