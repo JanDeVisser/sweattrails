@@ -5,7 +5,10 @@
  *
  * The summary file: what the volume totals need of each activity in the
  * store, kept in `summaries.json` so that the store's FIT files are read
- * once, not each time the totals are shown.
+ * once, not each time the totals are shown. And next to it, in
+ * `tracks.json`, each activity's rough track, kept in step with the
+ * summaries and read only for a search through a place
+ * (specs/75-through-and-along.md).
  */
 
 #pragma once
@@ -20,6 +23,7 @@
 
 #include <Coordinates.h>
 #include <fit/Profile.h>
+#include <storage/Tracks.h>
 #include <storage/Types.h>
 
 namespace ST {
@@ -81,7 +85,25 @@ struct ActivitySummary {
 
 using ActivitySummaries = std::vector<ActivitySummary>;
 
+// A file's rough tracks: one per leg of a multisport file, else one.
+// Empty for an activity without positions, indoors, or a file that
+// can't be read, so that it isn't read again until it changes. `source`
+// is the file as it was read, as for the summaries.
+struct FileTracks {
+    SummaryFile        source { };
+    std::vector<Track> legs { };
+
+    bool operator==(FileTracks const &) const = default;
+};
+
+// By file, as SummaryFile::file names it.
+using ActivityTracks = std::map<std::string, FileTracks>;
+
+// The leg's track, or the activity's: none if there isn't one.
+[[nodiscard]] Track const *summary_track(ActivityTracks const &tracks, ActivitySummary const &summary);
+
 constexpr int SummariesVersion = 6;
+constexpr int TracksVersion = 1;
 // Read at a time by the job, which other jobs can run between.
 constexpr size_t SummaryChunk = 50;
 
@@ -92,16 +114,27 @@ constexpr size_t SummaryChunk = 50;
 [[nodiscard]] ActivitySummaries read_summaries(fs::path const &path);
 std::expected<void, LibCError>  write_summaries(fs::path const &path, ActivitySummaries const &summaries);
 
+[[nodiscard]] fs::path tracks_path(Storage const &storage);
+
+// The tracks in the file, as read_summaries() reads the summaries: none
+// if it's missing, can't be read, or is of another version.
+[[nodiscard]] ActivityTracks   read_tracks(fs::path const &path);
+std::expected<void, LibCError> write_tracks(fs::path const &path, ActivityTracks const &tracks);
+
 // What an update of the summaries has to do.
 struct SummaryWork {
-    ActivitySummaries        kept { };    // Their files haven't changed
-    std::vector<SummaryFile> to_read { }; // New, or changed
+    // Their files haven't changed. A file that's read again only for its
+    // track keeps its summaries here until it's read, so that the totals
+    // and the lists don't empty while the tracks are built.
+    ActivitySummaries        kept { };
+    std::vector<SummaryFile> to_read { }; // New, changed, or without a track
 };
 
-// Given the summaries and the FIT files there are now, which summaries
-// stay and which files are to be read. Summaries of files that are gone
-// drop out. All of a multisport file's legs' summaries stay or go.
-[[nodiscard]] SummaryWork plan_update(ActivitySummaries const &summaries, std::vector<SummaryFile> const &files);
+// Given the summaries, the tracks, and the FIT files there are now,
+// which summaries stay and which files are to be read. Summaries of files
+// that are gone drop out. All of a multisport file's legs' summaries stay
+// or go.
+[[nodiscard]] SummaryWork plan_update(ActivitySummaries const &summaries, ActivityTracks const &tracks, std::vector<SummaryFile> const &files);
 
 // The store's FIT files, by start time, with their and their sidecars'
 // sizes and times.
@@ -109,9 +142,18 @@ StorageResult<std::vector<SummaryFile>> summary_files(Storage const &storage);
 // One of them.
 StorageResult<SummaryFile> summary_file(Storage const &storage, fs::path const &fit);
 
+// What a FIT file gives: its summaries and its tracks.
+struct FileRead {
+    ActivitySummaries summaries { };
+    FileTracks        tracks { };
+};
+
 // Reads a FIT file's summary, with its records, for the NP and the heart
 // rate, and its titles from the sidecar: one, or one per leg of a
 // multisport file. A file that can't be read gets one without a sport.
+// And the rough track of each.
+[[nodiscard]] FileRead read_file(Storage &storage, SummaryFile const &file);
+// Only the summaries.
 [[nodiscard]] ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file);
 
 // The activity in `file`, relative to the activity directory,
@@ -159,7 +201,7 @@ struct SummaryChunkDone {
 };
 
 // Reads the next `chunk` files that are new or changed since the summary
-// file was written, and writes it. Each chunk plans afresh, so that files
+// file was written, or have no track, and writes it and the tracks. Each chunk plans afresh, so that files
 // the inbox filed since the chunk before are read too.
 [[nodiscard]] SummaryChunkDone update_summaries(Storage &storage, size_t chunk = SummaryChunk);
 

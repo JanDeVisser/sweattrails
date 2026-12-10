@@ -30,16 +30,36 @@ namespace ST {
 
 namespace {
 
+// The file a summary or a track is of, as members of its object.
+void encode_source(JSONValue &json, SummaryFile const &source)
+{
+    json.set("file", JSONValue { source.file });
+    json.set("size", JSONValue { source.size });
+    json.set("modified", JSONValue { source.modified });
+    if (source.sidecar_size > 0) {
+        json.set("sidecar_size", JSONValue { source.sidecar_size });
+        json.set("sidecar_modified", JSONValue { source.sidecar_modified });
+    }
+}
+
+Decoded<SummaryFile> decode_source(JSONValue const &json)
+{
+    SummaryFile ret {
+        .file = TRY_EVAL(json.try_get<std::string>("file")),
+        .size = TRY_EVAL(json.try_get<u64>("size")),
+        .modified = TRY_EVAL(json.try_get<i64>("modified")),
+    };
+    if (json.has("sidecar_size")) {
+        ret.sidecar_size = TRY_EVAL(json.try_get<u64>("sidecar_size"));
+        ret.sidecar_modified = TRY_EVAL(json.try_get<i64>("sidecar_modified"));
+    }
+    return ret;
+}
+
 JSONValue encode(ActivitySummary const &summary)
 {
     auto json = JSONValue::object();
-    json.set("file", JSONValue { summary.source.file });
-    json.set("size", JSONValue { summary.source.size });
-    json.set("modified", JSONValue { summary.source.modified });
-    if (summary.source.sidecar_size > 0) {
-        json.set("sidecar_size", JSONValue { summary.source.sidecar_size });
-        json.set("sidecar_modified", JSONValue { summary.source.sidecar_modified });
-    }
+    encode_source(json, summary.source);
     json.set("start", JSONValue { summary.start });
     if (summary.sport) {
         json.set("sport", JSONValue { static_cast<int>(*summary.sport) });
@@ -88,21 +108,13 @@ JSONValue encode(ActivitySummary const &summary)
 Decoded<ActivitySummary> decode(JSONValue const &json)
 {
     ActivitySummary ret {
-        .source = SummaryFile {
-            .file = TRY_EVAL(json.try_get<std::string>("file")),
-            .size = TRY_EVAL(json.try_get<u64>("size")),
-            .modified = TRY_EVAL(json.try_get<i64>("modified")),
-        },
+        .source = TRY_EVAL(decode_source(json)),
         .start = TRY_EVAL(json.try_get<i64>("start")),
         .distance = TRY_EVAL(json.try_get<float64>("distance")),
         .moving = TRY_EVAL(json.try_get<u32>("moving")),
         .ascent = TRY_EVAL(json.try_get<u32>("ascent")),
         .title = TRY_EVAL(json.try_get<std::string>("title")),
     };
-    if (json.has("sidecar_size")) {
-        ret.source.sidecar_size = TRY_EVAL(json.try_get<u64>("sidecar_size"));
-        ret.source.sidecar_modified = TRY_EVAL(json.try_get<i64>("sidecar_modified"));
-    }
     if (auto const position = json.get("start_position"); position) {
         ret.start_position = Coordinates {
             .lat = TRY_EVAL(position->try_get<float32>("lat")),
@@ -140,6 +152,58 @@ Decoded<ActivitySummary> decode(JSONValue const &json)
     return ret;
 }
 
+JSONValue encode(FileTracks const &tracks)
+{
+    auto json = JSONValue::object();
+    encode_source(json, tracks.source);
+    auto legs = JSONValue::array();
+    for (auto const &track : tracks.legs) {
+        legs.append(JSONValue { encode_track(track) });
+    }
+    json.set("legs", legs);
+    return json;
+}
+
+Decoded<FileTracks> decode_tracks(JSONValue const &json)
+{
+    FileTracks ret { .source = TRY_EVAL(decode_source(json)) };
+    for (auto const &text : TRY_EVAL(json.try_get_array<std::string>("legs"))) {
+        auto track = decode_track(text);
+        if (!track) {
+            return std::unexpected(JSONError { JSONError::Code::UnexpectedValue, "A leg isn't an encoded track" });
+        }
+        ret.legs.push_back(std::move(*track));
+    }
+    return ret;
+}
+
+// The contents of a file that is built again when it can't be read,
+// with its version checked: none if it's missing, broken, or of another
+// version. `what` names it for the log.
+std::optional<JSONValue> read_versioned(fs::path const &path, int version, std::string_view what)
+{
+    std::error_code ec { };
+    if (!fs::exists(path, ec)) {
+        return { };
+    }
+    // Not JSONValue::read_file(), which ends the app on a syntax error.
+    auto const contents = read_file_by_name(path.string());
+    if (!contents) {
+        warning(Storage, "Building the {} again: `{}` can't be read: {}", what, path.string(), contents.error().to_string());
+        return { };
+    }
+    auto json = JSONValue::deserialize(*contents);
+    if (!json || !json->is_object()) {
+        warning(Storage, "Building the {} again: `{}` can't be read", what, path.string());
+        return { };
+    }
+    if (auto const found = json->try_get<int>("version"); !found || *found != version) {
+        info(Storage, "Building the {} again: `{}` is of another version", what, path.string());
+        return { };
+    }
+    return std::move(*json);
+}
+
 }
 
 fs::path summaries_path(Storage const &storage)
@@ -149,23 +213,8 @@ fs::path summaries_path(Storage const &storage)
 
 ActivitySummaries read_summaries(fs::path const &path)
 {
-    std::error_code ec { };
-    if (!fs::exists(path, ec)) {
-        return { };
-    }
-    // Not JSONValue::read_file(), which ends the app on a syntax error.
-    auto const contents = read_file_by_name(path.string());
-    if (!contents) {
-        warning(Storage, "Building the summaries again: `{}` can't be read: {}", path.string(), contents.error().to_string());
-        return { };
-    }
-    auto const json = JSONValue::deserialize(*contents);
-    if (!json || !json->is_object()) {
-        warning(Storage, "Building the summaries again: `{}` can't be read", path.string());
-        return { };
-    }
-    if (auto const version = json->try_get<int>("version"); !version || *version != SummariesVersion) {
-        info(Storage, "Building the summaries again: `{}` is of another version", path.string());
+    auto const json = read_versioned(path, SummariesVersion, "summaries");
+    if (!json) {
         return { };
     }
     auto const activities = json->get("activities");
@@ -197,7 +246,57 @@ std::expected<void, LibCError> write_summaries(fs::path const &path, ActivitySum
     return write_file_atomically(path, json.serialize());
 }
 
-SummaryWork plan_update(ActivitySummaries const &summaries, std::vector<SummaryFile> const &files)
+fs::path tracks_path(Storage const &storage)
+{
+    return storage.data_dir / "tracks.json";
+}
+
+ActivityTracks read_tracks(fs::path const &path)
+{
+    auto const json = read_versioned(path, TracksVersion, "tracks");
+    if (!json) {
+        return { };
+    }
+    auto const tracks = json->get("tracks");
+    if (!tracks || !tracks->is_array()) {
+        return { };
+    }
+    ActivityTracks ret;
+    for (auto ix = 0u; ix < tracks->size(); ++ix) {
+        auto file_tracks = decode_tracks((*tracks)[ix]);
+        if (!file_tracks) {
+            warning(Storage, "Building the tracks again: `{}` has a bad activity: {}", path.string(), file_tracks.error().to_string());
+            return { };
+        }
+        auto const file = file_tracks->source.file;
+        ret.emplace(file, std::move(*file_tracks));
+    }
+    return ret;
+}
+
+std::expected<void, LibCError> write_tracks(fs::path const &path, ActivityTracks const &tracks)
+{
+    auto json = JSONValue::object();
+    json.set("version", JSONValue { TracksVersion });
+    auto list = JSONValue::array();
+    for (auto const &[_, file_tracks] : tracks) {
+        list.append(encode(file_tracks));
+    }
+    json.set("tracks", list);
+    return write_file_atomically(path, json.serialize());
+}
+
+Track const *summary_track(ActivityTracks const &tracks, ActivitySummary const &summary)
+{
+    auto const found = tracks.find(summary.source.file);
+    if (found == tracks.end()) {
+        return nullptr;
+    }
+    auto const leg = summary.leg.value_or(0);
+    return (leg < found->second.legs.size()) ? &found->second.legs[leg] : nullptr;
+}
+
+SummaryWork plan_update(ActivitySummaries const &summaries, ActivityTracks const &tracks, std::vector<SummaryFile> const &files)
 {
     // A multisport file has a summary per leg.
     std::map<std::string, std::vector<ActivitySummary const *>> by_file;
@@ -206,11 +305,16 @@ SummaryWork plan_update(ActivitySummaries const &summaries, std::vector<SummaryF
     }
     SummaryWork ret;
     for (auto const &file : files) {
-        if (auto const known = by_file.find(file.file); known != by_file.end() && known->second.front()->source == file) {
+        auto const known = by_file.find(file.file);
+        auto const summaries_current = known != by_file.end() && known->second.front()->source == file;
+        auto const track = tracks.find(file.file);
+        auto const track_current = track != tracks.end() && track->second.source == file;
+        if (summaries_current) {
             for (auto const *summary : known->second) {
                 ret.kept.push_back(*summary);
             }
-        } else {
+        }
+        if (!summaries_current || !track_current) {
             ret.to_read.push_back(file);
         }
     }
@@ -282,9 +386,30 @@ ActivitySummary summarize(Activity const &activity, SummaryFile const &file)
     return ret;
 }
 
+// The activity's rough track: none indoors, where the positions, if any,
+// aren't where the athlete was, as for the start position.
+Track track_of(Activity const &activity)
+{
+    if (!weather_points(activity)) {
+        return { };
+    }
+    std::vector<Coordinates> positions;
+    for (auto const &rec : activity.recorded) {
+        if (rec.position && rec.position->has_fix()) {
+            positions.push_back(*rec.position);
+        }
+    }
+    return rough_track(positions);
+}
+
 }
 
 ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file)
+{
+    return read_file(storage, file).summaries;
+}
+
+FileRead read_file(Storage &storage, SummaryFile const &file)
 {
     auto const path = storage.activity_dir / file.file;
     Activity   activity {
@@ -303,22 +428,27 @@ ActivitySummaries read_file_summaries(Storage &storage, SummaryFile const &file)
         if (auto const start = string_to_integer<i64>(path.stem().string()); start) {
             unreadable.start = *start;
         }
-        return { unreadable };
+        return FileRead { .summaries = { unreadable }, .tracks = FileTracks { .source = file } };
     }
     // The names, as loading it from its month does.
     activity.fit_title = activity.title;
     activity.activity_sidecar = fs::path { path }.replace_extension(".json");
     activity.read_names();
     if (!activity.is_multisport()) {
-        return { summarize(activity, file) };
+        return FileRead {
+            .summaries = { summarize(activity, file) },
+            .tracks = FileTracks { .source = file, .legs = { track_of(activity) } },
+        };
     }
-    ActivitySummaries ret;
+    FileRead ret { .tracks = FileTracks { .source = file } };
     for (auto ix = 0uz; ix < activity.legs.size(); ++ix) {
-        auto leg = summarize(leg_activity(activity, ix), file);
+        auto const leg_whole = leg_activity(activity, ix);
+        auto       leg = summarize(leg_whole, file);
         leg.leg = static_cast<u32>(ix);
         leg.leg_name = leg_name(activity, ix);
         leg.activity_title = activity.title;
-        ret.push_back(std::move(leg));
+        ret.summaries.push_back(std::move(leg));
+        ret.tracks.legs.push_back(track_of(leg_whole));
     }
     return ret;
 }
@@ -426,26 +556,61 @@ void merge_summaries(ActivitySummaries &into, ActivitySummaries const &summaries
     std::ranges::stable_sort(into, { }, &ActivitySummary::start);
 }
 
+namespace {
+
+// The tracks of the files there are now: those just read, and those
+// still of the file as it is. Tracks of files that are gone, or have
+// changed and aren't read yet, drop out.
+ActivityTracks next_tracks(ActivityTracks &&tracks, ActivityTracks &&read, std::vector<SummaryFile> const &files)
+{
+    ActivityTracks ret;
+    for (auto const &file : files) {
+        if (auto found = read.find(file.file); found != read.end()) {
+            ret.emplace(file.file, std::move(found->second));
+        } else if (auto kept = tracks.find(file.file); kept != tracks.end() && kept->second.source == file) {
+            ret.emplace(file.file, std::move(kept->second));
+        }
+    }
+    return ret;
+}
+
+}
+
 SummaryChunkDone update_summaries(Storage &storage, size_t chunk)
 {
     auto const path = summaries_path(storage);
     auto const summaries = read_summaries(path);
+    auto       tracks = read_tracks(tracks_path(storage));
     auto const files = summary_files(storage);
     if (!files) {
         return SummaryChunkDone { .summaries = summaries, .error = std::format("Couldn't list the activities for the totals: {}", files.error().to_string()) };
     }
-    auto              work = plan_update(summaries, *files);
+    auto              work = plan_update(summaries, tracks, *files);
     auto const        count = std::min(chunk, work.to_read.size());
     ActivitySummaries read;
+    ActivityTracks    read_tracks;
     for (auto ix = 0uz; ix < count; ++ix) {
-        read.append_range(read_file_summaries(storage, work.to_read[ix]));
+        auto file_read = read_file(storage, work.to_read[ix]);
+        read.append_range(std::move(file_read.summaries));
+        read_tracks.emplace(work.to_read[ix].file, std::move(file_read.tracks));
     }
+    // A file read again for its track only had its summaries kept.
+    std::erase_if(work.kept, [&read_tracks](ActivitySummary const &summary) { return read_tracks.contains(summary.source.file); });
     merge_summaries(work.kept, read);
     SummaryChunkDone ret { .read = count, .left = work.to_read.size() - count };
     if (work.kept != summaries) {
         if (auto const written = write_summaries(path, work.kept); !written) {
             // The next chunk would read the same files again.
             ret.error = std::format("Couldn't save the totals: {}", written.error().to_string());
+        }
+    }
+    // Only when something changed: the file is rewritten whole.
+    auto const tracks_before = tracks.size();
+    auto const read_any = !read_tracks.empty();
+    auto       next = next_tracks(std::move(tracks), std::move(read_tracks), *files);
+    if (ret.error.empty() && (read_any || next.size() != tracks_before)) {
+        if (auto const written = write_tracks(tracks_path(storage), next); !written) {
+            ret.error = std::format("Couldn't save the tracks: {}", written.error().to_string());
         }
     }
     ret.summaries = std::move(work.kept);

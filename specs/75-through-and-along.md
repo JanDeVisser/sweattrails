@@ -234,6 +234,14 @@ std::expected<void, LibCError> write_tracks(fs::path const &path, ActivityTracks
 [[nodiscard]] std::optional<Track> decode_track(std::string_view text);
 ```
 
+- **Changed while building**: `FileTracks`, `ActivityTracks`,
+  `tracks_path()`, `read_tracks()` and `write_tracks()` are in
+  `storage/Summaries.{h,cpp}`, next to the summaries' own, not in
+  `Tracks.h`: `plan_update()` in `Summaries.h` needs `ActivityTracks`,
+  and `FileTracks` needs `SummaryFile`, so in `Tracks.h` they would make
+  the headers include each other. `Tracks.h` has the geometry and the
+  encoding only. `summary_track(tracks, summary)` gives a summary's own
+  leg's track.
 - **Tolerance 25 m**: well under the 1 km radius, and close enough for
   "along" later, whose streets will come from geocoding. Measured on
   the spike's 3,074 tracks around Waterloo: 44 points a track.
