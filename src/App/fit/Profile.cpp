@@ -13,7 +13,7 @@ constexpr static TypeMetaData activity_meta {
     .fields = {
         { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(activity, timestamp) },
         { .name = "total timer time", .num = 0, .scale = 1000, .optional = true, .base_type = FITBaseType::uint32, .fld_offset = offsetof(activity, total_timer_time) },
-        { .name = "num_sessions", .num = 1, .optional = false, .base_type = FITBaseType::uint16, .fld_offset = offsetof(activity, num_sessions) },
+        { .name = "num_sessions", .num = 1, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(activity, num_sessions) },
         { .name = "local timestamp", .num = 5, .units = MetaDataUnits::DateTime, .optional = true, .base_type = FITBaseType::sint32, .fld_offset = offsetof(activity, local_timestamp) },
     }
 };
@@ -40,7 +40,7 @@ constexpr static TypeMetaData session_meta {
     .mesg_num = mesg_num::session,
     .num_fields = 12,
     .fields = {
-        { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(session, timestamp) },
+        { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = true, .base_type = FITBaseType::sint32, .fld_offset = offsetof(session, timestamp) },
         { .name = "start time", .num = 2, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(session, start_time) },
         { .name = "sport", .num = 5, .optional = true, .base_type = FITBaseType::enum_, .fld_offset = offsetof(session, sport) },
         { .name = "sub sport", .num = 6, .optional = true, .base_type = FITBaseType::enum_, .fld_offset = offsetof(session, sub_sport) },
@@ -86,7 +86,7 @@ constexpr static TypeMetaData lap_meta {
     .num_fields = 10,
     .fields = {
         { .name = "message idx", .num = 254, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(lap, message_index) },
-        { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(lap, timestamp) },
+        { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = true, .base_type = FITBaseType::sint32, .fld_offset = offsetof(lap, timestamp) },
         { .name = "start time", .num = 2, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(lap, start_time) },
         { .name = "total elapsed time", .num = 7, .scale = 1000, .optional = false, .base_type = FITBaseType::uint32, .fld_offset = offsetof(lap, total_elapsed_time) },
         { .name = "total timer time", .num = 8, .scale = 1000, .optional = true, .base_type = FITBaseType::uint32, .fld_offset = offsetof(lap, total_timer_time) },
@@ -97,6 +97,16 @@ constexpr static TypeMetaData lap_meta {
         { .name = "total moving time", .num = 52, .scale = 1000, .optional = true, .base_type = FITBaseType::uint32, .fld_offset = offsetof(lap, total_moving_time) },
     },
 };
+
+DateTime lap::end_time() const
+{
+    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+}
+
+DateTime session::end_time() const
+{
+    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+}
 
 template<>
 std::expected<lap, FITError> make_from_rec(FITDataRecord const &rec)

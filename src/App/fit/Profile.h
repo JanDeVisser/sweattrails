@@ -304,9 +304,12 @@ struct record {
     std::optional<u16>         calories = { };
 };
 
+// A lap's and a session's timestamp is when it ended. Strava leaves it out
+// of the FIT files it makes itself: end_time() is then the start plus the
+// elapsed time.
 struct lap {
     std::optional<message_index> message_index = { };
-    DateTime                     timestamp;
+    std::optional<DateTime>      timestamp = { };
     DateTime                     start_time;
     f32                          total_elapsed_time;
     std::optional<f32>           total_timer_time = { }; // Older files only have the elapsed time
@@ -315,10 +318,12 @@ struct lap {
     std::optional<sport>         sport = { };
     std::optional<sub_sport>     sub_sport = { };
     std::optional<f32>           total_moving_time = { };
+
+    [[nodiscard]] DateTime end_time() const;
 };
 
 struct session {
-    DateTime                 timestamp;
+    std::optional<DateTime>  timestamp = { };
     DateTime                 start_time;
     std::optional<sport>     sport = { };
     std::optional<sub_sport> sub_sport = { };
@@ -332,12 +337,14 @@ struct session {
     std::optional<u16>       total_ascent = { };
     std::vector<record>      records = { };
     std::vector<lap>         laps = { };
+
+    [[nodiscard]] DateTime end_time() const;
 };
 
 struct activity {
     DateTime                timestamp;
     std::optional<f32>      total_timer_time = { };
-    u16                     num_sessions;
+    std::optional<u16>      num_sessions = { }; // Strava's own files leave it out
     std::optional<DateTime> local_timestamp;
     std::vector<session>    sessions;
 };

@@ -967,7 +967,7 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
             .sub_sport = s->sub_sport,
             .segment = Segment {
                 .start_time = s->start_time,
-                .end_time = s->timestamp,
+                .end_time = s->end_time(),
                 .elapsed = Duration { s->total_elapsed_time },
                 .moving = Duration { s->total_timer_time.value_or(s->total_elapsed_time) },
                 .distance = s->total_distance.value_or(0),
@@ -1002,7 +1002,7 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
             lap.segment.start_time = l->start_time;
             lap.segment.moving = Duration { l->total_timer_time.value_or(l->total_elapsed_time) };
             lap.segment.elapsed = Duration { l->total_elapsed_time };
-            lap.segment.end_time = l->timestamp;
+            lap.segment.end_time = l->end_time();
             if (l->total_distance) {
                 lap.segment.distance = *l->total_distance;
             }
@@ -1049,7 +1049,13 @@ StorageResult<bool> Activity::load_fit_file(FITFile &fit_file)
     }
     SensorList devices;
     auto const read = fit_file.read_until([this, &devices](FITDataRecord const &rec) {
-        if (rec.mesg_num == mesg_num::device_info && depth == LoadingDepth::Deep) {
+        // Strava's own files have device_info messages without a device
+        // index: they name Strava, or nothing, and aren't sensors.
+        auto const has_index = [&rec] {
+            auto const index = rec.get_field(0);
+            return index && index->value;
+        };
+        if (rec.mesg_num == mesg_num::device_info && depth == LoadingDepth::Deep && has_index()) {
             if (auto const info = make_from_rec<device_info>(rec); info) {
                 devices.add(*info);
             } else {
@@ -1063,6 +1069,14 @@ StorageResult<bool> Activity::load_fit_file(FITFile &fit_file)
         return std::unexpected(StorageError { read.error() });
     }
     take_legs();
+    // Strava's own files start their one lap when the file was made, at
+    // the activity's end. A lap from the end on has no records, and isn't
+    // one.
+    if (segment.end_time.timestamp > 0) {
+        std::erase_if(laps, [this](Lap const &lap) {
+            return lap.segment.start_time.timestamp >= segment.end_time.timestamp;
+        });
+    }
     sensors = devices.sensors();
     // A Wahoo ELEMNT ROAM names itself in its device_info listing only.
     if (product_name.empty()) {

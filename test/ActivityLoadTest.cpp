@@ -242,6 +242,86 @@ void test_session_without_timer_time()
     }
 }
 
+// A FIT file as Strava makes it itself (maker 265): a lap starting
+// `lap_start` seconds after Start, and a session of 1800 s, both without a
+// timestamp; an activity message without a number of sessions; and
+// device_info messages without a device index.
+std::string strava_fit(u32 lap_start)
+{
+    FITBuilder fit;
+    add_file_id(fit, 265);
+    fit.definition(2, 23,
+        {
+            { .num = 2, .size = 2, .base_type = Uint16 },
+            { .num = 4, .size = 2, .base_type = Uint16 },
+        });
+    fit.message(2);
+    fit.u16_le(265);
+    fit.u16_le(101);
+    fit.definition(3, 19,
+        {
+            { .num = 2, .size = 4, .base_type = Uint32 },
+            { .num = 7, .size = 4, .base_type = Uint32 },
+            { .num = 8, .size = 4, .base_type = Uint32 },
+        });
+    fit.message(3);
+    fit.u32_le(Start + lap_start);
+    fit.u32_le(1800 * 1000);
+    fit.u32_le(1500 * 1000);
+    fit.definition(0, 18,
+        {
+            { .num = 2, .size = 4, .base_type = Uint32 },
+            { .num = 5, .size = 1, .base_type = Enum },
+            { .num = 7, .size = 4, .base_type = Uint32 },
+            { .num = 8, .size = 4, .base_type = Uint32 },
+        });
+    fit.message(0);
+    fit.u32_le(Start);
+    fit.byte(2); // Cycling
+    fit.u32_le(1800 * 1000);
+    fit.u32_le(1500 * 1000);
+    // Its activity message has no number of sessions either, which is no
+    // reason to lose the time zone: an hour ahead of UTC.
+    fit.definition(1, 34,
+        {
+            { .num = 253, .size = 4, .base_type = Uint32 },
+            { .num = 5, .size = 4, .base_type = Uint32 },
+        });
+    fit.message(1);
+    fit.u32_le(Start + 1800);
+    fit.u32_le(Start + 1800 + 3600);
+    return fit.file();
+}
+
+// Strava's lap and session end at their start plus the elapsed time,
+// rather than not loading.
+void test_session_and_lap_without_timestamp()
+{
+    LoadedActivity t { strava_fit(0) };
+    CHECK(t.loaded);
+    CHECK_EQ(t.activity.utc_offset.value_or(0), 3600);
+    auto const start = static_cast<i64>(Start) + DateTime::FIT_TIMESTAMP_OFFSET;
+    CHECK_EQ(static_cast<i64>(t.activity.segment.start_time.timestamp), start);
+    CHECK_EQ(static_cast<i64>(t.activity.segment.end_time.timestamp), start + 1800);
+    CHECK_EQ(t.activity.segment.moving.elapsed, 1500u);
+    CHECK_EQ(t.activity.laps.size(), 1uz);
+    if (!t.activity.laps.empty()) {
+        CHECK_EQ(static_cast<i64>(t.activity.laps[0].segment.end_time.timestamp), start + 1800);
+    }
+    // Strava's device_info messages aren't sensors.
+    CHECK(t.activity.sensors.empty());
+}
+
+// Strava starts its lap when it made the file, at the activity's end:
+// a lap without records, which is left out.
+void test_lap_from_the_end_is_left_out()
+{
+    LoadedActivity t { strava_fit(1800) };
+    CHECK(t.loaded);
+    CHECK(t.activity.laps.empty());
+    CHECK_EQ(static_cast<i64>(t.activity.segment.end_time.timestamp), static_cast<i64>(Start) + DateTime::FIT_TIMESTAMP_OFFSET + 1800);
+}
+
 // A record with compressed speed and distance (field 8) of base type
 // `base_type`, three bytes.
 std::string compressed_speed_record(u8 base_type, u8 b0, u8 b1, u8 b2)
@@ -1271,6 +1351,8 @@ int main()
     test_compressed_speed_of_another_type();
     test_twelve_byte_header();
     test_session_without_timer_time();
+    test_session_and_lap_without_timestamp();
+    test_lap_from_the_end_is_left_out();
     test_unsupported_header_size();
     test_compressed_speed_cut_short();
     test_session_total_ascent_is_loaded();
