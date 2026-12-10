@@ -1,6 +1,6 @@
 # Logging in to Claude without copying a key
 
-Status: In progress, on branch feature/74-claude-login
+Status: In review
 
 <!--
 Status is one of:
