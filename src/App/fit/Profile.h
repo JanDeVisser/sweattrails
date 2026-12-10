@@ -380,6 +380,11 @@ std::expected<record, FITError> make_from_rec(FITDataRecord const &rec);
 // (`vendor`), with the fields numbered as a record's. Only a Wahoo file's
 // can be taken for that: in another maker's, the number may mean
 // anything. See specs/64-wahoo-paused-track.md.
+//
+// Every message from 0xFF00 up is read as `vendor`: only the number,
+// `mesg_number`, tells this one apart from the ELEMNT's others, like the
+// device name in 0xFF01.
+constexpr u16                   WahooPausedRecord = 0xFF00;
 std::expected<record, FITError> make_paused_record(FITDataRecord const &rec);
 template<>
 std::expected<workout, FITError> make_from_rec(FITDataRecord const &rec);

@@ -1020,7 +1020,7 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
         }
     } break;
     case mesg_num::vendor: {
-        if (depth == LoadingDepth::Deep && manufacturer == FIT::manufacturer::wahoo_fitness) {
+        if (depth == LoadingDepth::Deep && manufacturer == FIT::manufacturer::wahoo_fitness && rec.mesg_number == WahooPausedRecord) {
             // A message nobody documents isn't worth giving up the
             // activity for: one that can't be read is left out.
             if (auto r = make_paused_record(rec); r) {

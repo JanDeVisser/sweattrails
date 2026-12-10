@@ -117,6 +117,9 @@ struct RunOptions {
     // the friend ran in the gap, with the distance at the stop's, and
     // one without a position after the end, as an ELEMNT writes it.
     bool paused_track { false };
+    // Another maker's message, 0xFF01, with a record's fields: the
+    // ELEMNT writes its name there, at the start and the end.
+    bool other_vendor_message { false };
 };
 
 // A paused record `north` metres north of the start, without a
@@ -161,6 +164,9 @@ inline std::string run(RunOptions const &options = { })
 {
     FITBuilder fit;
     add_file_id(fit, options.manufacturer);
+    if (options.other_vendor_message) {
+        message(fit, 6, 0xFF01, paused_fields(0, 0));
+    }
     if (options.other_events) {
         message(fit, 2, 21, event_fields(0, 0, 0));
     }

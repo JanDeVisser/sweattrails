@@ -49,6 +49,12 @@ ride with two pauses):
   6 the speed in mm/s. Field 5 is the distance, frozen at the pause's
   start. Fields 13, 31 and 33 are unknown (31 may be the GPS accuracy).
 - No power, heart rate or cadence.
+- It isn't the ELEMNT's only message of its own: 65281 (`0xFF01`), at
+  the start and the end, has its name ("ELEMNT ROAM E4D8") and two
+  numbers. The FIT reader calls every message from `0xFF00` up `vendor`,
+  so only its number tells the paused track apart. Taking 65281 for it
+  put "Error converting Wahoo's paused record to struct" in the log
+  twice for every Wahoo activity (2026-12-10).
 
 In that ride, a pause of 17.5 minutes has 1,051 of these messages, about
 6.6 km of track, which ends 10 m from the first record after it. The

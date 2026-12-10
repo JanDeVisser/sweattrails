@@ -101,6 +101,16 @@ void test_paused_track_is_wahoos_only()
     CHECK_EQ(garmin.activity.records.size(), 200uz);
 }
 
+// Only message 0xFF00 is the paused track, not another of Wahoo's
+// messages, which the reader also calls `vendor`.
+void test_other_vendor_message_isnt_paused_track()
+{
+    Loaded wahoo { Test::run({ .manufacturer = Wahoo, .paused_track = true, .other_vendor_message = true }) };
+    CHECK_EQ(wahoo.activity.paused.size(), 301uz);
+    Loaded without { Test::run({ .manufacturer = Wahoo, .other_vendor_message = true }) };
+    CHECK(without.activity.paused.empty());
+}
+
 // The map is only drawn for an activity loaded deep.
 void test_no_paused_track_on_a_shallow_load()
 {
@@ -210,6 +220,7 @@ int main()
 {
     test_load_paused_track();
     test_paused_track_is_wahoos_only();
+    test_other_vendor_message_isnt_paused_track();
     test_no_paused_track_on_a_shallow_load();
     test_paused_tracks();
     test_two_pauses();
