@@ -769,3 +769,25 @@ Build and `ctest`: all 99 tests pass before the Reviewer's tests; with them, `tr
 6. **Suggestion: each chunk reads `tracks.json` whole (about 340 ms in Debug) and rewrites it.** Known and measured in the Architecture section (50 s of 284 s). If it ever matters, keep the tracks in memory across the chunks of one pass.
 
 Checked and fine: summaries are never emptied by a missing or old `tracks.json` (`plan_update()` keeps them, `update_summaries()` drops only the ones just read); deleted and changed files drop out of the tracks through `next_tracks()`; unreadable files get an empty `FileTracks` with their source, so they aren't read each chunk; multisport legs use their own leg's track via `summary_track()`; Zwift and indoor files have empty tracks through `weather_points()`; the ask thread only reads `tracks.json` (written atomically) and hands it over in `ClaudeAnswered`; `SummariesUpdated` resets `LastAsk::tracks`, and `show_search_results()` reads them again on the UI thread if need be.
+
+### How the findings were resolved
+
+Jan chose to fix findings 1 to 4, each in a commit of its own:
+
+1. Fixed in `b6f1c25`: `Plane` takes the longitude difference the short
+   way round, with `std::remainder(…, 360)`.
+   `test_across_the_antimeridian` failed before, and passes now.
+2. Fixed in `ba5773a`: `summary_track()` also compares the track's
+   source with the summary's, so a changed file has no track until it's
+   read again. The new check in `test_summary_track` fails against the
+   old code.
+3. Fixed in `6417c39`: `TrackTolerance`'s comment says the tolerance is
+   approximate on tracks hundreds of kilometres long, and why. The
+   tolerance is still worked out on one plane: matching doesn't notice.
+4. Fixed in `616a4f4`: `decode_track()` rejects a step longer than 360°
+   before adding it. `test_decode_runaway` has such a step after a
+   point. It passed against the old code too, because the overflow
+   happened to give a value off the globe; only a sanitizer would show
+   the difference.
+5. No change: the reviewer found the files stay in step.
+6. No change: measured and accepted in the Architecture section.
