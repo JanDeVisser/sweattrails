@@ -1,6 +1,6 @@
 # Ambiguous places when asking for activities: hotspots
 
-Status: In progress, on branch feature/73-ambiguous-places
+Status: In review
 
 <!--
 Status is one of:
