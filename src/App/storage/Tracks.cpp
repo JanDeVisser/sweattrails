@@ -39,8 +39,10 @@ struct Plane {
     [[nodiscard]] Flat operator()(Coordinates const &point) const
     {
         constexpr float64 MetresPerDegreeLat = EarthRadius * std::numbers::pi / 180;
+        // The short way round: 179.999° is next to -179.999°, not 360° from it.
+        auto const east = std::remainder(static_cast<float64>(point.lon) - origin.lon, 360.0);
         return Flat {
-            .x = (point.lon - origin.lon) * metres_per_degree_lon,
+            .x = east * metres_per_degree_lon,
             .y = (point.lat - origin.lat) * MetresPerDegreeLat,
         };
     }
