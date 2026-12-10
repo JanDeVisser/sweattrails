@@ -5,8 +5,9 @@
  *
  * Asking Claude, Anthropic's model, to turn a question about the user's
  * activities into a search, which the app runs itself. Claude gets the
- * question, today's date and the sports there are, nothing else. See
- * specs/72-ask-for-activities.md.
+ * question, today's date, the sports there are and, unless the settings
+ * say not to, the user's hotspots, nothing else. See
+ * specs/72-ask-for-activities.md and specs/73-ambiguous-places.md.
  */
 
 #pragma once
@@ -22,6 +23,7 @@
 #include <JSON.h>
 
 #include <Http.h>
+#include <storage/Hotspots.h>
 #include <storage/Search.h>
 
 namespace ST {
@@ -36,10 +38,14 @@ constexpr char const DefaultClaudeModel[] = "claude-haiku-5-5";
 // How long the user waits for an answer.
 constexpr long ClaudeTimeout = 30; // s
 
-// The settings' `"anthropic": { "api_key": "...", "model": "..." }`.
+// The settings' `"anthropic": { "api_key": "...", "model": "...",
+// "send_hotspots": false }`.
 struct ClaudeSettings {
     std::string api_key { };
     std::string model { DefaultClaudeModel };
+    // On when missing; anything but `true` turns it off, as a setting
+    // about privacy is safest read.
+    bool send_hotspots { true };
 
     bool operator==(ClaudeSettings const &) const = default;
 };
@@ -48,12 +54,14 @@ struct ClaudeSettings {
 // if it has one. None without a key: Claude isn't set up.
 [[nodiscard]] std::optional<ClaudeSettings> claude_settings(JSONValue const &settings, std::optional<std::string_view> variable);
 
-// What Claude is told: the question, today's date, and the sports there
-// are.
+// What Claude is told: the question, today's date, the sports there
+// are, and where the user is active, so that it places an ambiguous name
+// there. No hotspots when the settings say not to send them.
 struct SearchQuestion {
     std::string                 question { };
     std::chrono::year_month_day today { };
     std::vector<SportCondition> sports { };
+    std::vector<Hotspot>        hotspots { };
 };
 
 // The request for a search, for structured output: the answer is a JSON

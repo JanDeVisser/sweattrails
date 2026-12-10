@@ -310,9 +310,20 @@ such as "my fastest 10k this year", can't be asked yet.
 Ctrl+F again opens with the last question, selected: type a new one, or
 press Enter to see its results again without asking Claude.
 
-Only the question goes to Anthropic, with today's date and the names of
-the sports you do: nothing about your activities. It needs an Anthropic
-API key (from https://console.anthropic.com), in `settings.json`:
+A place whose name is in many towns, such as "Union St", is the one in
+the area you're most active in that has one. The list's title says which
+town Claude chose: if it's not the one you meant, ask again with the
+town ("runs on Union St in Aberdeen").
+
+The question goes to Anthropic with today's date, the names of the
+sports you do, and the areas you're most active in: up to 10 areas of
+about 10 km where at least 5 of your activities start, each as a rough
+centre and radius. Nothing else about your activities goes: not the
+activities themselves, their routes or times, or how many there are.
+`"anthropic": { "send_hotspots": false }` in the settings leaves the
+areas out; then "Union St" is the best known one. Asking needs an
+Anthropic API key (from https://console.anthropic.com), in
+`settings.json`:
 
 ```json
 "anthropic": { "api_key": "sk-ant-..." }

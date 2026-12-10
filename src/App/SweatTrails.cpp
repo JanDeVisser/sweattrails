@@ -2592,6 +2592,7 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
         .question = question,
         .today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)))),
         .sports = summary_sports(sweattrails->summaries),
+        .hotspots = settings->send_hotspots ? hotspots(sweattrails->summaries) : std::vector<Hotspot> { },
     };
     sweattrails->ask_thread = std::jthread {
         [settings = *settings, asked = std::move(asked)](std::stop_token const &stop) {
