@@ -1,6 +1,6 @@
 # Ambiguous places when asking for activities: hotspots
 
-Status: In review
+Status: Done
 
 <!--
 Status is one of:
@@ -215,3 +215,6 @@ How each was resolved, with Jan:
 2. Fixed in d0eea01.
 3. Kept: Jan's store is 370 cells. If a large store makes asking slow,
    `hotspots()` can move to the asking thread.
+
+Jan tried the three questions by hand on their store, and they give the
+places the test plan expects.
