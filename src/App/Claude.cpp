@@ -97,7 +97,8 @@ Give only the conditions the question asks for, and null or an empty list for th
 
 - sports: the sports the question is about. A sport without a sub_sport covers all of its sub-sports: "runs" is running, whatever the sub_sport; "trail runs" is running with sub_sport trail.
 - from, to: the first and last day, inclusive, worked out from today. "Last year" is the calendar year before this one; "the last three months" ends today.
-- near: a place's latitude and longitude, and a radius in km that fits the place: a city's is larger than a park's. Name the place in the explanation with its town, such as "Union St, Kitchener", so that the user sees which one you chose.
+- near: where the activity starts, for a question that says near, in or from a place: the place's latitude and longitude, and a radius in km that fits the place: a city's is larger than a park's. Name the place in the explanation with its town, such as "Union St, Kitchener", so that the user sees which one you chose.
+- passes: a place the activity goes through or past, anywhere along the way, for a question that says through, past or via a place: its latitude and longitude, and a radius in km that fits the place, as for near. Name it in the explanation with its town or region, such as "Elora, Ontario". A question can have both: "rides from Waterloo through Elora" is near Waterloo and passes Elora.
 - distance in km, moving time in minutes, climbing (ascent) in metres. For vague words such as "long" or "hilly", choose numbers that suit the sport.
 - title_words: only words the user wants in the title, such as a name in quotes. Not words that are conditions already, such as the sport or the place.
 - explanation: one short line saying how you read the question, with the numbers, places and dates you chose, such as "Runs of 18 km or more, since 4 Sep 2026". Write it in the language of the question.

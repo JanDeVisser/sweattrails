@@ -329,6 +329,7 @@ add_executable(
         src/App/storage/Recordings.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Hotspots.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Search.cpp
         src/App/storage/Summaries.cpp
         src/App/storage/Gear.cpp
@@ -509,6 +510,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/widget/ActivitySelector.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -540,6 +542,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/widget/ActivitySelector.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1031,6 +1034,7 @@ sweattrails_test(
         src/App/storage/Storage.cpp
         src/App/storage/Stubs.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1056,6 +1060,7 @@ sweattrails_test(
         src/App/storage/Storage.cpp
         src/App/storage/Stubs.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1079,6 +1084,14 @@ sweattrails_test(
 target_include_directories(hotspots_test PRIVATE src/App)
 
 sweattrails_test(
+        tracks_test
+        test/TracksTest.cpp
+        src/App/storage/Tracks.cpp
+        src/App/Coordinates.cpp
+)
+target_include_directories(tracks_test PRIVATE src/App)
+
+sweattrails_test(
         claude_test
         test/ClaudeTest.cpp
         src/App/Claude.cpp
@@ -1091,6 +1104,7 @@ sweattrails_test(
         src/App/storage/Storage.cpp
         src/App/storage/Stubs.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1165,6 +1179,7 @@ sweattrails_test(
         test/RecordingsTest.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1190,6 +1205,7 @@ sweattrails_test(
         test/DeleteTest.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/Http.cpp
         src/App/storage/PowerCurve.cpp
@@ -1537,6 +1553,7 @@ sweattrails_test(
         src/App/storage/Strava.cpp
         src/App/storage/StravaTitles.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp
@@ -1564,6 +1581,7 @@ sweattrails_test(
         src/App/storage/Strava.cpp
         src/App/storage/StravaUpload.cpp
         src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Weather.cpp
         src/App/storage/PowerCurve.cpp
         src/App/storage/PaceCurve.cpp

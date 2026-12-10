@@ -49,6 +49,16 @@ ActivitySummary summary(std::string const &file, i64 start)
     };
 }
 
+// A track for each file of the summaries, of the file as it is.
+ActivityTracks tracks_of(ActivitySummaries const &summaries)
+{
+    ActivityTracks ret;
+    for (auto const &summary : summaries) {
+        ret[summary.source.file] = FileTracks { .source = summary.source, .legs = { Track { } } };
+    }
+    return ret;
+}
+
 // A FIT file with one session has one summary.
 ActivitySummary read_one(Storage &storage, SummaryFile const &file)
 {
@@ -138,13 +148,14 @@ void test_plan_update()
         SummaryFile { .file = "2025/04/4.fit", .size = 100, .modified = 1000 }, // New
         // 3.fit is gone.
     };
-    auto const work = plan_update(summaries, files);
+    auto const tracks = tracks_of(summaries);
+    auto const work = plan_update(summaries, tracks, files);
     CHECK(work.kept == ActivitySummaries { summaries[0] });
     CHECK(work.to_read == (std::vector { files[1], files[2] }));
 
     auto touched = files;
     touched[0].modified = 2000;
-    CHECK(plan_update(summaries, { touched[0] }).kept.empty());
+    CHECK(plan_update(summaries, tracks, { touched[0] }).kept.empty());
 }
 
 // A multisport file's legs stay, all of them, or are read again.
@@ -155,10 +166,11 @@ void test_plan_update_legs()
     auto second = summary("2025/03/1.fit", 2);
     second.leg = 1;
     ActivitySummaries const summaries { first, second };
-    CHECK(plan_update(summaries, { first.source }).kept == summaries);
+    auto const              tracks = tracks_of(summaries);
+    CHECK(plan_update(summaries, tracks, { first.source }).kept == summaries);
     auto touched = first.source;
     touched.modified = 2000;
-    auto const work = plan_update(summaries, { touched });
+    auto const work = plan_update(summaries, tracks, { touched });
     CHECK(work.kept.empty());
     CHECK(work.to_read == std::vector { touched });
 }
@@ -167,9 +179,105 @@ void test_plan_update_legs()
 void test_plan_from_nothing()
 {
     std::vector<SummaryFile> const files { { .file = "a.fit" }, { .file = "b.fit" } };
-    auto const                     work = plan_update({ }, files);
+    auto const                     work = plan_update({ }, { }, files);
     CHECK(work.kept.empty());
     CHECK(work.to_read == files);
+}
+
+// A file whose summaries are current but whose track is missing, or of
+// the file as it was, is read again, and its summaries stay until then:
+// the lists mustn't empty while the tracks are built.
+void test_plan_update_tracks()
+{
+    ActivitySummaries const summaries {
+        summary("2025/03/1.fit", 1),
+        summary("2025/03/2.fit", 2),
+        summary("2025/03/3.fit", 3),
+    };
+    auto tracks = tracks_of(summaries);
+    tracks.erase("2025/03/2.fit");
+    tracks["2025/03/3.fit"].source.modified = 500;
+    std::vector<SummaryFile> const files { summaries[0].source, summaries[1].source, summaries[2].source };
+    auto const                     work = plan_update(summaries, tracks, files);
+    CHECK(work.kept == summaries);
+    CHECK(work.to_read == (std::vector { files[1], files[2] }));
+    // Without a tracks file, every file is read again, and every summary kept.
+    auto const again = plan_update(summaries, { }, files);
+    CHECK(again.kept == summaries);
+    CHECK(again.to_read == files);
+}
+
+void test_tracks_round_trip()
+{
+    Test::TempDir  dir { "summaries" };
+    auto const     path = dir.path / "tracks.json";
+    ActivityTracks tracks;
+    tracks["2025/03/1.fit"] = FileTracks {
+        .source = SummaryFile { .file = "2025/03/1.fit", .size = 100, .modified = 1000, .sidecar_size = 12, .sidecar_modified = 1741000000123456789 },
+        .legs = { Track { Coordinates { .lat = 43.46431f, .lon = -80.52041f }, Coordinates { .lat = 43.47f, .lon = -80.53f } } },
+    };
+    // Multisport, with a leg without positions; and an indoor ride.
+    tracks["2025/03/2.fit"] = FileTracks {
+        .source = SummaryFile { .file = "2025/03/2.fit", .size = 200, .modified = 2000 },
+        .legs = { Track { Coordinates { .lat = -33.85f, .lon = 151.21f } }, Track { } },
+    };
+    tracks["2025/03/3.fit"] = FileTracks { .source = SummaryFile { .file = "2025/03/3.fit", .size = 300, .modified = 3000 } };
+    CHECK(write_tracks(path, tracks).has_value());
+    auto const read = read_tracks(path);
+    CHECK_EQ(read.size(), 3uz);
+    for (auto const &[file, written] : tracks) {
+        auto const found = read.find(file);
+        CHECK(found != read.end());
+        if (found == read.end()) {
+            continue;
+        }
+        CHECK(found->second.source == written.source);
+        CHECK_EQ(found->second.legs.size(), written.legs.size());
+        for (auto leg = 0uz; leg < std::min(found->second.legs.size(), written.legs.size()); ++leg) {
+            CHECK_EQ(found->second.legs[leg].size(), written.legs[leg].size());
+            for (auto ix = 0uz; ix < std::min(found->second.legs[leg].size(), written.legs[leg].size()); ++ix) {
+                CHECK(distance_between(found->second.legs[leg][ix], written.legs[leg][ix]) < 1);
+            }
+        }
+    }
+}
+
+// Missing, broken, of another version, or with a bad track: none, and
+// they're built again.
+void test_no_tracks_file()
+{
+    Test::TempDir dir { "summaries" };
+    auto const    path = dir.path / "tracks.json";
+    CHECK(read_tracks(path).empty());
+    MUST(write_file_by_name(path.string(), std::string_view { "{ not json" }));
+    CHECK(read_tracks(path).empty());
+    MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 2, "tracks": [ { "file": "a.fit", "size": 1, "modified": 1, "legs": [ "" ] } ] })" }));
+    CHECK(read_tracks(path).empty());
+    MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 1, "tracks": [ { "file": "a.fit", "size": 1, "modified": 1, "legs": [ "_p~iF" ] } ] })" }));
+    CHECK(read_tracks(path).empty());
+    MUST(write_file_by_name(path.string(), std::string_view { R"({ "version": 1, "tracks": [ { "file": "a.fit", "size": 1, "modified": 1, "legs": [ "_p~iF~ps|U" ] } ] })" }));
+    CHECK_EQ(read_tracks(path).size(), 1uz);
+}
+
+// A leg's own track, the activity's, or none.
+void test_summary_track()
+{
+    auto           whole = summary("2025/03/1.fit", 1);
+    auto           leg = summary("2025/03/2.fit", 2);
+    ActivityTracks tracks;
+    tracks[whole.source.file] = FileTracks { .source = whole.source, .legs = { Track { Coordinates { .lat = 1, .lon = 1 } } } };
+    tracks[leg.source.file] = FileTracks { .source = leg.source, .legs = { Track { }, Track { Coordinates { .lat = 2, .lon = 2 } } } };
+    auto const *track = summary_track(tracks, whole);
+    CHECK(track && track->size() == 1 && track->front().lat == 1);
+    leg.leg = 1;
+    track = summary_track(tracks, leg);
+    CHECK(track && track->size() == 1 && track->front().lat == 2);
+    leg.leg = 2;
+    CHECK(summary_track(tracks, leg) == nullptr);
+    CHECK(summary_track(tracks, summary("2025/03/3.fit", 3)) == nullptr);
+    // The file changed, and its track isn't read again yet.
+    whole.source.modified += 1;
+    CHECK(summary_track(tracks, whole) == nullptr);
 }
 
 void test_merge_summaries()
@@ -263,6 +371,11 @@ void test_read_multisport_by_leg()
         return;
     }
     auto const legs = read_file_summaries(store.storage, (*files)[0]);
+    // A track per leg, each empty: the records have no positions.
+    auto const tracks = read_file(store.storage, (*files)[0]).tracks;
+    CHECK(tracks.source == (*files)[0]);
+    CHECK_EQ(tracks.legs.size(), 4uz);
+    CHECK(std::ranges::all_of(tracks.legs, &Track::empty));
     if (legs.size() != 4) {
         CHECK_EQ(legs.size(), 4uz);
         return;
@@ -458,7 +571,7 @@ void test_read_start_and_title()
     }
 }
 
-// Zwift's positions aren't where the rider was.
+// Zwift's positions aren't where the rider was: no start, and no track.
 void test_read_no_start_indoors()
 {
     Test::TempStore store;
@@ -467,7 +580,33 @@ void test_read_no_start_indoors()
     CHECK(file.has_value());
     if (file) {
         CHECK(!read_one(store.storage, *file).start_position);
+        auto const tracks = read_file(store.storage, *file).tracks;
+        CHECK_EQ(tracks.legs.size(), 1uz);
+        CHECK(tracks.legs.empty() || tracks.legs.front().empty());
     }
+}
+
+// Ten minutes going east in a straight line, after five records without a
+// fix: a rough track of its two ends, from the first fix.
+void test_read_track()
+{
+    Test::TempStore store;
+    auto const      path = file_fit(store, Test::recording_fit({ .positions = true, .positions_from = 5 }));
+    auto const      file = summary_file(store.storage, path);
+    if (!file) {
+        CHECK(file.has_value());
+        return;
+    }
+    auto const read = read_file(store.storage, *file);
+    CHECK(read.tracks.source == *file);
+    if (read.tracks.legs.size() != 1 || read.tracks.legs.front().size() != 2) {
+        CHECK_EQ(read.tracks.legs.size(), 1uz);
+        CHECK_EQ(read.tracks.legs.empty() ? 0uz : read.tracks.legs.front().size(), 2uz);
+        return;
+    }
+    auto const &track = read.tracks.legs.front();
+    CHECK(distance_between(track.front(), Coordinates { .lat = 47.26f, .lon = 11.3905f }) < 2);
+    CHECK(distance_between(track.back(), Coordinates { .lat = 47.26f, .lon = 11.4499f }) < 2);
 }
 
 // What the job does for a start, in one chunk. How many files it read.
@@ -527,6 +666,41 @@ void test_update_reads_what_came_in_between()
     CHECK_EQ(done.read, 2uz);
     CHECK_EQ(done.left, 0uz);
     CHECK_EQ(done.summaries.size(), 4uz);
+}
+
+// Without a tracks file, every file is read again for its track, a chunk
+// at a time, and all the summaries stay meanwhile. Then nothing is read.
+void test_update_builds_tracks()
+{
+    Test::TempStore store;
+    add_rides(store, 3);
+    CHECK_EQ(update(store.storage), 3uz);
+    CHECK_EQ(read_tracks(tracks_path(store.storage)).size(), 3uz);
+    fs::remove(tracks_path(store.storage));
+
+    auto done = update_summaries(store.storage, 2);
+    CHECK_EQ(done.read, 2uz);
+    CHECK_EQ(done.left, 1uz);
+    CHECK_EQ(done.summaries.size(), 3uz);
+    CHECK_EQ(read_summaries(summaries_path(store.storage)).size(), 3uz);
+    CHECK_EQ(read_tracks(tracks_path(store.storage)).size(), 2uz);
+    done = update_summaries(store.storage, 2);
+    CHECK_EQ(done.read, 1uz);
+    CHECK_EQ(done.left, 0uz);
+    CHECK_EQ(done.summaries.size(), 3uz);
+    CHECK(std::ranges::is_sorted(done.summaries, { }, &ActivitySummary::start));
+    CHECK_EQ(read_tracks(tracks_path(store.storage)).size(), 3uz);
+    CHECK_EQ(update(store.storage), 0uz);
+}
+
+// A tracks file that can't be written stops the update too.
+void test_update_that_cant_write_tracks()
+{
+    Test::TempStore store;
+    add_rides(store, 3);
+    fs::create_directories(tracks_path(store.storage));
+    auto const done = update_summaries(store.storage, 2);
+    CHECK(done.error.starts_with("Couldn't save the tracks"));
 }
 
 // A summary file that can't be written stops the update, saying why:
@@ -809,6 +983,10 @@ int main()
     test_plan_update();
     test_plan_update_legs();
     test_plan_from_nothing();
+    test_plan_update_tracks();
+    test_tracks_round_trip();
+    test_no_tracks_file();
+    test_summary_track();
     test_merge_summaries();
     test_read_records();
     test_read_multisport_by_leg();
@@ -817,11 +995,14 @@ int main()
     test_read_from_the_store();
     test_read_start_and_title();
     test_read_no_start_indoors();
+    test_read_track();
     test_second_start_reads_nothing();
     test_empty_store();
     test_update_in_chunks();
     test_update_reads_what_came_in_between();
     test_update_that_cant_write();
+    test_update_builds_tracks();
+    test_update_that_cant_write_tracks();
     test_summary_activity();
     test_month_counts();
     test_month_counts_leaves_out_empty_months();

@@ -4,11 +4,14 @@
  * SPDX-License-Identifier: MIT
  *
  * Tests a search for activities: reading Claude's JSON, and running it
- * over the summaries (specs/72-ask-for-activities.md).
+ * over the summaries (specs/72-ask-for-activities.md), and through a
+ * place, over the tracks (specs/75-through-and-along.md).
  */
 
 #include <chrono>
+#include <cmath>
 #include <format>
+#include <numbers>
 #include <string>
 
 #include <Date.h>
@@ -114,6 +117,93 @@ void test_near()
     CHECK_EQ(starts(run_search(summaries, search)), (std::vector { here.start }));
     search.near->radius_km = 10.1;
     CHECK_EQ(starts(run_search(summaries, search)), (std::vector { there.start, here.start }));
+}
+
+// `north` and `east` km from `place`, near enough on these scales.
+Coordinates moved(Coordinates const &place, float64 north, float64 east)
+{
+    return Coordinates {
+        .lat = static_cast<float32>(place.lat + north / 111.195),
+        .lon = static_cast<float32>(place.lon + east / (111.195 * std::cos(place.lat * std::numbers::pi / 180))),
+    };
+}
+
+// A track for each of the summaries, as its file's only leg.
+ActivityTracks tracks_for(std::vector<std::pair<ActivitySummary, Track>> const &summaries)
+{
+    ActivityTracks ret;
+    for (auto const &[summary, track] : summaries) {
+        ret[summary.source.file] = FileTracks { .source = summary.source, .legs = { track } };
+    }
+    return ret;
+}
+
+// Through or past Toronto: the track comes within the radius of it,
+// anywhere along it, not only at its points.
+void test_passes()
+{
+    auto const              through = summary(noon(2025, 5, 1), FIT::sport::Cycling);
+    auto const              wide = summary(noon(2025, 5, 2), FIT::sport::Cycling);
+    auto const              between = summary(noon(2025, 5, 3), FIT::sport::Cycling);
+    auto const              no_track = summary(noon(2025, 5, 4), FIT::sport::Cycling);
+    auto const              indoors = summary(noon(2025, 5, 5), FIT::sport::Cycling);
+    auto const              tracks = tracks_for({
+        { through, Track { moved(Toronto, -20, 0), moved(Toronto, 0.5, 0), moved(Toronto, 20, 5) } },
+        // Past it, 1.5 km to the east.
+        { wide, Track { moved(Toronto, -20, 1.5), moved(Toronto, 20, 1.5) } },
+        // Two points 40 km apart, the line between them through Toronto.
+        { between, Track { moved(Toronto, -20, -0.2), moved(Toronto, 20, -0.2) } },
+        { indoors, Track { } },
+    });
+    ActivitySummaries const summaries { through, wide, between, no_track, indoors };
+    ActivitySearch          search { .passes = Passes { .point = Toronto, .radius_km = 1 }, .explanation = "Rides through Toronto" };
+    CHECK(search.has_conditions());
+    CHECK_EQ(starts(run_search(summaries, search, tracks)), (std::vector { between.start, through.start }));
+    search.passes->radius_km = 1.6;
+    CHECK_EQ(starts(run_search(summaries, search, tracks)), (std::vector { between.start, wide.start, through.start }));
+    // Without the tracks, nothing passes anywhere.
+    CHECK(run_search(summaries, search).empty());
+}
+
+// From one place through another: both. Each start is in Toronto, but
+// only one goes north.
+void test_near_and_passes()
+{
+    auto const north = summary(noon(2025, 5, 1), FIT::sport::Cycling);
+    auto const south = summary(noon(2025, 5, 2), FIT::sport::Cycling);
+    auto       elsewhere = summary(noon(2025, 5, 3), FIT::sport::Cycling);
+    elsewhere.start_position = moved(North, 30, 0);
+    auto const           tracks = tracks_for({
+        { north, Track { Toronto, North } },
+        { south, Track { Toronto, moved(Toronto, -10, 0) } },
+        { elsewhere, Track { moved(North, 30, 0), North } },
+    });
+    ActivitySearch const search {
+        .near = Near { .centre = Toronto, .radius_km = 5 },
+        .passes = Passes { .point = North, .radius_km = 1 },
+        .explanation = "Rides from Toronto through Richmond Hill",
+    };
+    CHECK_EQ(starts(run_search({ north, south, elsewhere }, search, tracks)), (std::vector { north.start }));
+}
+
+// A multisport activity passes when one of its legs does: its own track,
+// not another leg's.
+void test_passes_multisport()
+{
+    auto const start = noon(2025, 7, 6);
+    auto       swim = summary(start, FIT::sport::Swimming, "Swim");
+    auto       bike = summary(start + 1000, FIT::sport::Cycling, "Bike");
+    for (auto ix = 0u; auto *leg : { &swim, &bike }) {
+        leg->source.file = bike.source.file;
+        leg->leg = ix++;
+    }
+    ActivityTracks tracks;
+    tracks[bike.source.file] = FileTracks { .source = bike.source, .legs = { Track { Toronto }, Track { North, moved(North, 20, 0) } } };
+    ActivitySearch search { .passes = Passes { .point = North, .radius_km = 1 }, .explanation = "Through Richmond Hill" };
+    CHECK_EQ(starts(run_search({ swim, bike }, search, tracks)), (std::vector { start }));
+    // Swims through Richmond Hill: the swim didn't go there, the ride did.
+    search.sports = { { .sport = FIT::sport::Swimming } };
+    CHECK(run_search({ swim, bike }, search, tracks).empty());
 }
 
 void test_bounds()
@@ -222,6 +312,7 @@ void test_decode()
         "sports": [ { "sport": "running", "sub_sport": null }, { "sport": "cycling", "sub_sport": "gravel_cycling" } ],
         "from": "2025-01-01", "to": "2025-12-31",
         "near": { "lat": 43.65, "lon": -79.38, "radius_km": 25 },
+        "passes": { "lat": 43.74, "lon": -79.38, "radius_km": 2.5 },
         "min_distance_km": 18, "max_distance_km": null,
         "min_moving_minutes": null, "max_moving_minutes": 90.5,
         "min_ascent_m": null, "max_ascent_m": null,
@@ -241,11 +332,26 @@ void test_decode()
         CHECK(std::abs(search->near->centre.lon + 79.38f) < 0.0001f);
         CHECK_EQ(search->near->radius_km, 25.0);
     }
+    CHECK(search->passes.has_value());
+    if (search->passes) {
+        CHECK(std::abs(search->passes->point.lat - 43.74f) < 0.0001f);
+        CHECK(std::abs(search->passes->point.lon + 79.38f) < 0.0001f);
+        CHECK_EQ(search->passes->radius_km, 2.5);
+    }
     CHECK(search->distance_km == Bounds { .min = 18 });
     CHECK(search->moving_minutes == Bounds { .max = 90.5 });
     CHECK(!search->ascent_m.given());
     CHECK_EQ(search->title_words, (std::vector<std::string> { "High", "Park", "loop" }));
     CHECK_EQ(search->explanation, "Runs and gravel rides near Toronto in 2025");
+}
+
+// Claude's radius, but never less than MinPassesRadius: it may put a
+// town hundreds of metres from where it is.
+void test_decode_passes_radius()
+{
+    auto const search = decode_search(parse(R"({ "passes": { "lat": 43.68, "lon": -80.43, "radius_km": 0.3 }, "explanation": "Through Elora" })"));
+    CHECK(search && search->passes && search->passes->radius_km == MinPassesRadius);
+    CHECK(search && search->has_conditions());
 }
 
 // Members left out are no conditions; an explanation alone is no search.
@@ -268,6 +374,9 @@ void test_decode_bad()
     CHECK(!decode_search(parse(R"({ "to": "2025-02-30", "explanation": "" })")));
     CHECK(!decode_search(parse(R"({ "near": { "lat": 43 }, "explanation": "" })")));
     CHECK(!decode_search(parse(R"({ "near": { "lat": 43, "lon": -79, "radius_km": 0 }, "explanation": "" })")));
+    CHECK(!decode_search(parse(R"({ "passes": { "lat": 43, "lon": -79 }, "explanation": "" })")));
+    CHECK(!decode_search(parse(R"({ "passes": { "lat": 43, "lon": -79, "radius_km": -1 }, "explanation": "" })")));
+    CHECK(!decode_search(parse(R"({ "passes": [ 43, -79 ], "explanation": "" })")));
     CHECK(!decode_search(parse(R"({ "min_distance_km": "far", "explanation": "" })")));
     CHECK(!decode_search(parse(R"({ "title_words": "loop", "explanation": "" })")));
 }
@@ -304,7 +413,7 @@ void test_schema()
     auto const required = schema.try_get_array<std::string>("required");
     CHECK(required.has_value());
     if (required) {
-        CHECK_EQ(required->size(), 12uz);
+        CHECK_EQ(required->size(), 13uz);
     }
     CHECK(schema.try_get<bool>("additionalProperties") == false);
 }
@@ -327,11 +436,15 @@ int main()
     test_sports();
     test_dates();
     test_near();
+    test_passes();
+    test_near_and_passes();
+    test_passes_multisport();
     test_bounds();
     test_title_words();
     test_multisport();
     test_nothing_listed();
     test_decode();
+    test_decode_passes_radius();
     test_decode_explanation_only();
     test_decode_bad();
     test_summary_sports();

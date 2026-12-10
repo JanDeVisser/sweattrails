@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: MIT
  *
  * A search for activities, as Claude makes it from a question in plain
- * words, and running it over the summaries. See
- * specs/72-ask-for-activities.md.
+ * words, and running it over the summaries, and for a search through a
+ * place, over the tracks. See specs/72-ask-for-activities.md and
+ * specs/75-through-and-along.md.
  */
 
 #pragma once
@@ -55,13 +56,26 @@ struct Near {
     bool operator==(Near const &) const = default;
 };
 
+// The track comes within `radius_km` of a place: through or past it.
+struct Passes {
+    Coordinates point { };
+    float64     radius_km { 0 };
+
+    bool operator==(Passes const &) const = default;
+};
+
+// A search through a place is never narrower than this: Claude puts a
+// town up to ~650 m from where it is.
+constexpr float64 MinPassesRadius = 1; // km
+
 // What to look for: an activity matches when it meets every condition
 // that's given. The explanation says how Claude read the question.
 struct ActivitySearch {
     std::vector<SportCondition>                sports { };
     std::optional<std::chrono::year_month_day> from { }; // Local days, inclusive
     std::optional<std::chrono::year_month_day> to { };
-    std::optional<Near>                        near { };
+    std::optional<Near>                        near { };   // Where it starts
+    std::optional<Passes>                      passes { }; // Where it goes
     Bounds                                     distance_km { };
     Bounds                                     moving_minutes { };
     Bounds                                     ascent_m { };
@@ -107,8 +121,9 @@ struct SearchHit {
 
 // The activities in the summaries that match, newest first. A multisport
 // activity matches when one of its legs does, and is listed once. None
-// for a search without conditions.
-[[nodiscard]] std::vector<SearchHit> run_search(ActivitySummaries const &summaries, ActivitySearch const &search);
+// for a search without conditions. `tracks` is only needed for `passes`:
+// an activity without a track doesn't pass anywhere.
+[[nodiscard]] std::vector<SearchHit> run_search(ActivitySummaries const &summaries, ActivitySearch const &search, ActivityTracks const &tracks = { });
 
 // The results list's prompt: the explanation and the count. While the
 // summaries are still being read, it says there may be more.

@@ -112,6 +112,20 @@ void test_request_without_hotspots()
     CHECK(system.contains("\"Union St, Kitchener\""));
 }
 
+// Near is where an activity starts, passes where it goes
+// (specs/75-through-and-along.md): the prompt tells them apart, and the
+// schema has both.
+void test_request_near_and_passes()
+{
+    auto const system = system_of(question());
+    CHECK(system.contains("- near: where the activity starts, for a question that says near, in or from a place"));
+    CHECK(system.contains("- passes: a place the activity goes through or past, anywhere along the way, for a question that says through, past or via a place"));
+    CHECK(system.contains("\"rides from Waterloo through Elora\" is near Waterloo and passes Elora"));
+    auto const schema = search_schema(question().sports);
+    auto const properties = schema.get("properties");
+    CHECK(properties && properties->has("near") && properties->has("passes"));
+}
+
 // The question, today and the sports, and nothing else.
 void test_request()
 {
@@ -186,6 +200,17 @@ void test_answer()
         CHECK_EQ(search->explanation, "Runs within 25 km of Toronto, in 2025");
         CHECK(search->near.has_value());
         CHECK(search->has_conditions());
+    }
+}
+
+// Claude's answer through a place.
+void test_answer_passes()
+{
+    auto const search = parse_search_answer(answer(R"({"explanation":"Rides through Elora, Ontario","from":null,"max_ascent_m":null,"max_distance_km":null,"max_moving_minutes":null,"min_ascent_m":null,"min_distance_km":null,"min_moving_minutes":null,"near":null,"passes":{"lat":43.6848,"lon":-80.4307,"radius_km":1.5},"sports":[{"sport":"cycling","sub_sport":null}],"title_words":[],"to":null})"));
+    CHECK(search.has_value());
+    if (search) {
+        CHECK(!search->near);
+        CHECK(search->passes && search->passes->radius_km == 1.5);
     }
 }
 
@@ -394,6 +419,8 @@ int main()
     test_request_without_hotspots();
     test_answer();
     test_answer_with_quotes();
+    test_request_near_and_passes();
+    test_answer_passes();
     test_unreachable();
     test_unreadable();
     test_ask();

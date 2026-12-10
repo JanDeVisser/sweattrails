@@ -302,10 +302,22 @@ as "long" or "hilly": ask again with your own ("long runs over 25 km")
 to change them.
 
 A search can ask for sports, dates, a place, distance, moving time,
-climbing, and words in the title. A place is matched on where the
-activity started, so indoor activities are never near one. A
-triathlon is found by any of its legs. Questions that need the data,
-such as "my fastest 10k this year", can't be asked yet.
+climbing, and words in the title. A place "near", "in" or "from" is
+matched on where the activity started: "runs in Toronto" are runs from
+Toronto. A place "through", "past" or "via" is matched on the whole
+route, which has to come within about a kilometre of it, more for a
+city: "rides through Elora". A question can have both: "rides from
+Waterloo through Elora". Indoor activities are never at a place. A
+triathlon is found by any of its legs. Going along a street or a trail,
+"runs along Union St", can't be asked yet: Claude doesn't know a
+street's course well enough. Nor can questions that need the data, such
+as "my fastest 10k this year".
+
+For "through", SweatTrails keeps a rough copy of each activity's route
+in `tracks.json`, next to the summaries. The first start of a version
+with it reads every activity again to make them, in the background, as
+the totals are made; until it's done, the list's title says there may
+be more.
 
 Ctrl+F again opens with the last question, selected: type a new one, or
 press Enter to see its results again without asking Claude.
