@@ -71,7 +71,7 @@ SearchQuestion question()
     };
 }
 
-// The question, today and the sports, and nothing else.
+// The system prompt of the request for `asked`.
 std::string system_of(SearchQuestion const &asked)
 {
     auto const request = search_request(ClaudeSettings { .api_key = "sk-test" }, asked);
@@ -106,6 +106,7 @@ void test_request_without_hotspots()
     CHECK(system.contains("\"Union St, Kitchener\""));
 }
 
+// The question, today and the sports, and nothing else.
 void test_request()
 {
     auto const request = search_request(ClaudeSettings { .api_key = "sk-test", .model = "claude-haiku-5-5" }, question());
