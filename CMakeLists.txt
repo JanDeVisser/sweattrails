@@ -329,6 +329,7 @@ add_executable(
         src/App/storage/Recordings.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Hotspots.cpp
+        src/App/storage/Tracks.cpp
         src/App/storage/Search.cpp
         src/App/storage/Summaries.cpp
         src/App/storage/Gear.cpp
@@ -1077,6 +1078,14 @@ sweattrails_test(
         src/App/Coordinates.cpp
 )
 target_include_directories(hotspots_test PRIVATE src/App)
+
+sweattrails_test(
+        tracks_test
+        test/TracksTest.cpp
+        src/App/storage/Tracks.cpp
+        src/App/Coordinates.cpp
+)
+target_include_directories(tracks_test PRIVATE src/App)
 
 sweattrails_test(
         claude_test
