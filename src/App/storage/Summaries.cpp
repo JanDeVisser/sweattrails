@@ -288,8 +288,9 @@ std::expected<void, LibCError> write_tracks(fs::path const &path, ActivityTracks
 
 Track const *summary_track(ActivityTracks const &tracks, ActivitySummary const &summary)
 {
+    // Not a track of the file as it was: it's being read again.
     auto const found = tracks.find(summary.source.file);
-    if (found == tracks.end()) {
+    if (found == tracks.end() || found->second.source != summary.source) {
         return nullptr;
     }
     auto const leg = summary.leg.value_or(0);

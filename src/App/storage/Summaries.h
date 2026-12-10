@@ -99,7 +99,8 @@ struct FileTracks {
 // By file, as SummaryFile::file names it.
 using ActivityTracks = std::map<std::string, FileTracks>;
 
-// The leg's track, or the activity's: none if there isn't one.
+// The leg's track, or the activity's: none if there isn't one, or it's of
+// the file as it was before it changed.
 [[nodiscard]] Track const *summary_track(ActivityTracks const &tracks, ActivitySummary const &summary);
 
 constexpr int SummariesVersion = 6;

@@ -275,6 +275,9 @@ void test_summary_track()
     leg.leg = 2;
     CHECK(summary_track(tracks, leg) == nullptr);
     CHECK(summary_track(tracks, summary("2025/03/3.fit", 3)) == nullptr);
+    // The file changed, and its track isn't read again yet.
+    whole.source.modified += 1;
+    CHECK(summary_track(tracks, whole) == nullptr);
 }
 
 void test_merge_summaries()
