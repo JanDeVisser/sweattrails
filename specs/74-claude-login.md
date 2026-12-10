@@ -203,4 +203,32 @@ None.
 
 ## Review notes
 
-*Filled in by the Reviewer.*
+Reviewed 2026-12-10. No bugs found. Full run: 98 of 98 pass on macOS.
+Not run: Windows under Wine, and a real `ant` login (both as the
+Developer said).
+
+1. Suggestion: `run_program` (src/Lib/Base/Program.cpp, the watchdog): a
+   program that ends normally just as the limit passes is reported as
+   "took longer than", since `too_long` is set whenever the watchdog wakes
+   up without a stop request, even if the program has ended by then. It
+   needs the two to coincide to the millisecond, and the result is a
+   message telling the user to try again, so it's harmless; noted only.
+2. Suggestion: `claude_auth` puts `ant`'s stderr, or its stdout when
+   stderr is empty and the exit code isn't 0, in a message box as it is.
+   Long or multi-line output (a Go stack trace) makes a very large box.
+   Cutting it to a line or a few hundred characters would help. The
+   stdout fallback is what the spec says, and only happens on a failing
+   exit, so a token isn't expected there.
+3. Checked, fine: the token goes only into the request's header and
+   `ClaudeAuth`; `Http.cpp` logs method, URL and curl's error, never the
+   headers; the `Unreadable` warning logs the answer, not the request.
+   Child's POSIX pipes: every exit path of `start()` closes all three pipes
+   (`fail`), the program's ends are closed after the spawn, all ends are
+   close-on-exec, `read_output` handles EINTR, POLLHUP (read gives 0) and a
+   second call. Watchdog: `kill()` after `wait()` is covered by `reaped`,
+   and the jthread is joined before anything it references goes away.
+4. Missing tests, added in test/ProgramTest.cpp: `test_big_output`
+   (300000 bytes on both pipes through `run_program`) and
+   `test_no_descriptors_leak` (600 runs of a program and of a missing
+   program, which would exhaust the descriptors if `start()` leaked).
+   Both pass.

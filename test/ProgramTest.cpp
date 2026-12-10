@@ -109,6 +109,27 @@ void test_missing_program()
     CHECK(!run_program({ "sweattrails-no-such-program" }, 5s).has_value());
 }
 
+// Output far past a pipe's buffer, on both pipes at once, comes whole.
+void test_big_output()
+{
+    auto const output = run_program(fake({ "bytes", "300000" }), 20s);
+    CHECK(output.has_value());
+    if (output) {
+        CHECK_EQ(output->out.size(), 300000u);
+        CHECK_EQ(output->err.size(), 300000u);
+    }
+}
+
+// Neither a program that ran nor one that couldn't start leaks pipes:
+// the process would run out of descriptors well before this many.
+void test_no_descriptors_leak()
+{
+    for (int ix = 0; ix < 600; ++ix) {
+        CHECK(run_program(fake({ "stdout", "x" }), 5s).has_value());
+        CHECK(!run_program({ "sweattrails-no-such-program" }, 5s).has_value());
+    }
+}
+
 }
 
 int main()
@@ -118,5 +139,7 @@ int main()
     test_stdin_closed();
     test_time_limit();
     test_missing_program();
+    test_big_output();
+    test_no_descriptors_leak();
     return test_result();
 }
