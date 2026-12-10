@@ -20,6 +20,7 @@
 #include <JSON.h>
 #include <Logging.h>
 #include <Options.h>
+#include <Program.h>
 
 #include <App.h>
 #include <Modal.h>

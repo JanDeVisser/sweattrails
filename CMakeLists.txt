@@ -194,6 +194,8 @@ add_library(
         src/Lib/Base/Socket.h
         ${PLATFORM_SOURCES}
         src/Lib/Base/Options.cpp
+        src/Lib/Base/Program.h
+        src/Lib/Base/Program.cpp
         src/Lib/Base/StringUtil.cpp
         src/Lib/Base/Token.cpp
         src/Lib/Base/Utf8.cpp
@@ -484,6 +486,7 @@ sweattrails_test(string_util_test test/StringUtilTest.cpp)
 sweattrails_test(utf8_test test/Utf8Test.cpp)
 sweattrails_test(io_test test/IOTest.cpp)
 sweattrails_test(child_test test/ChildTest.cpp)
+sweattrails_test(program_test test/ProgramTest.cpp)
 sweattrails_test(date_test test/DateTest.cpp)
 
 sweattrails_test(http_test test/HttpTest.cpp src/App/Http.cpp)

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  *
  * Rendering an overlay to video, apart from drawing and ffmpeg: settings,
- * ranges, frames, timecodes, file names, finding ffmpeg, and alpha.
+ * ranges, frames, timecodes, file names and alpha.
  */
 
 #include <array>
@@ -15,13 +15,11 @@
 #include <string>
 
 #include <Environment.h>
-#include <FileIO.h>
 #include <JSON.h>
 
 #include <overlay/Render.h>
 #include <storage/Storage.h>
 
-#include <TempDir.h>
 #include <TestApp.h>
 
 using namespace ST;
@@ -321,44 +319,6 @@ void test_output_path()
     CHECK(output_path("/m", clock, range, taken) == fs::path { "/m/2025-06-15-1108-3.overlay.mov" });
 }
 
-#ifdef _WIN32
-// A program is a file that ends in .exe, and PATH is separated by
-// semicolons.
-void test_find_program()
-{
-    Test::TempDir first { "programs-first" };
-    Test::TempDir second { "programs-second" };
-    Test::TempDir extra { "programs-extra" };
-    fs::create_directory(first.path / "ffmpeg.exe");
-    MUST(write_file_by_name((first.path / "ffmpeg").string(), std::string_view { "not a program" }));
-    MUST(write_file_by_name((second.path / "ffmpeg.exe").string(), std::string_view { "MZ" }));
-    MUST(write_file_by_name((extra.path / "ffprobe.exe").string(), std::string_view { "MZ" }));
-    auto const path = std::format("{};;{}", first.path.string(), second.path.string());
-    CHECK(find_program("ffmpeg", path, { }) == second.path / "ffmpeg.exe");
-    CHECK(find_program("ffprobe", path, { extra.path }) == extra.path / "ffprobe.exe");
-    CHECK(!find_program("ffprobe", path, { }).has_value());
-    CHECK(!find_program("ffmpeg", "", { first.path }).has_value());
-}
-#else
-void test_find_program()
-{
-    Test::TempDir first { "programs-first" };
-    Test::TempDir second { "programs-second" };
-    Test::TempDir extra { "programs-extra" };
-    MUST(write_file_by_name((first.path / "ffmpeg").string(), std::string_view { "not runnable" }));
-    MUST(write_file_by_name((second.path / "ffmpeg").string(), std::string_view { "#!/bin/sh\n" }));
-    fs::permissions(second.path / "ffmpeg", fs::perms::owner_all);
-    MUST(write_file_by_name((extra.path / "ffprobe").string(), std::string_view { "#!/bin/sh\n" }));
-    fs::permissions(extra.path / "ffprobe", fs::perms::owner_all);
-    auto const path = std::format("{}::{}", first.path.string(), second.path.string());
-    CHECK(find_program("ffmpeg", path, { }) == second.path / "ffmpeg");
-    // Not on the PATH, as for an app opened from the Finder.
-    CHECK(find_program("ffprobe", path, { extra.path }) == extra.path / "ffprobe");
-    CHECK(!find_program("ffprobe", path, { }).has_value());
-    CHECK(!find_program("ffmpeg", "", { first.path }).has_value());
-}
-#endif
-
 void test_estimated_size()
 {
     CHECK_EQ(estimated_gigabytes(Resolution { 1920, 1080 }, RenderRange { .from = 0, .to = 600 }), 25.0);
@@ -402,7 +362,6 @@ int main()
     test_every_drop_frame_label(FrameRate { 60000, 1001 }, 60, 4);
     test_timecodes_at_midnight();
     test_output_path();
-    test_find_program();
     test_estimated_size();
     test_unpremultiply();
     return ST::Test::test_result();
