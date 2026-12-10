@@ -2018,22 +2018,41 @@ std::expected<LayoutFile, std::string> overlay_to_render(pSweatTrails const &swe
     return file;
 }
 
-// Where ffmpeg is: an app opened from the Finder gets a PATH without
-// Homebrew's directories. On Windows, winget puts a link to ffmpeg in a
-// folder of its own, which is on the PATH of programs started after the
-// install, but not before.
+// Homebrew's directories: an app opened from the Finder gets a PATH
+// without them.
+std::vector<fs::path> const HomebrewDirs { "/opt/homebrew/bin", "/usr/local/bin" };
+
+std::string_view path_variable()
+{
+    auto const *path = std::getenv("PATH");
+    return (path != nullptr) ? path : "";
+}
+
+// Where ffmpeg is. On Windows, winget puts a link to ffmpeg in a folder of
+// its own, which is on the PATH of programs started after the install, but
+// not before.
 std::optional<fs::path> find_ffmpeg()
 {
-    auto const           *path = std::getenv("PATH");
     std::vector<fs::path> extra;
 #ifdef _WIN32
     if (auto const *local = std::getenv("LOCALAPPDATA"); local != nullptr) {
         extra.push_back(fs::path { local } / "Microsoft" / "WinGet" / "Links");
     }
 #else
-    extra = { "/opt/homebrew/bin", "/usr/local/bin" };
+    extra = HomebrewDirs;
 #endif
-    return find_program("ffmpeg", (path != nullptr) ? path : "", extra);
+    return find_program("ffmpeg", path_variable(), extra);
+}
+
+// Where `ant`, Anthropic's command line tool, is. Windows has it only in
+// WSL, which the app can't run.
+std::optional<fs::path> find_ant()
+{
+#ifdef _WIN32
+    return { };
+#else
+    return find_program("ant", path_variable(), HomebrewDirs);
+#endif
 }
 
 #ifdef _WIN32
@@ -2542,17 +2561,28 @@ void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
 // What the status line says while Claude is asked.
 constexpr char const AskingClaude[] = "Asking Claude…";
 
-// Claude's settings, or none after saying how to set it up.
+// Claude's settings, with a key or with `ant`, or none after saying how
+// to set it up. `ant` is only looked for without a key.
 std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails)
 {
     auto const *variable = std::getenv(AnthropicKeyVariable);
     auto        settings = claude_settings(sweattrails->settings, variable ? std::optional<std::string_view> { variable } : std::nullopt);
-    if (!settings) {
-        message_box("Asking for activities needs an Anthropic API key. Put it in the settings, as "
-                    "\"anthropic\": { \"api_key\": \"...\" }, or in the environment variable ANTHROPIC_API_KEY. "
-                    "The README says how.");
+    if (!settings.api_key.empty()) {
+        return settings;
     }
+    auto ant = find_ant();
+    if (!ant) {
+        message_box(no_login_message({ }));
+        return { };
+    }
+    settings.ant = std::move(*ant);
     return settings;
+}
+
+// `ant` for a token, which it may have to refresh.
+std::expected<ProgramOutput, LibCError> run_ant(std::vector<std::string> const &command)
+{
+    return run_program(command, AntTimeLimit);
 }
 
 // The activities `search` finds in the summaries there are, in a list, or
@@ -2597,7 +2627,7 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
     };
     sweattrails->ask_thread = std::jthread {
         [settings = *settings, asked = std::move(asked)](std::stop_token const &stop) {
-            auto result = ask_claude(stoppable_fetch(stop), settings, asked);
+            auto result = ask_claude(stoppable_fetch(stop), run_ant, settings, asked);
             // The app is quitting, and may be gone already.
             if (stop.stop_requested()) {
                 return;
@@ -3135,7 +3165,7 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
     auto const &answered = std::get<ClaudeAnswered>(data);
     auto const  the = SweatTrails::the();
     the->asking = false;
-    // Before asking the next question: without a key, it isn't asked, and
+    // Before asking the next question: without a login, it isn't asked, and
     // the status line would keep saying it's asking.
     if (the->status->message == AskingClaude) {
         the->set_status("");
@@ -3150,6 +3180,10 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
         auto const &error = answered.result.error();
         if (error.kind == AskError::Kind::Unreadable) {
             message_box("Claude's answer couldn't be read");
+            return;
+        }
+        if (error.kind == AskError::Kind::NotLoggedIn) {
+            message_box(no_login_message(error.message));
             return;
         }
         // Closing it opens the prompt again, to try again.

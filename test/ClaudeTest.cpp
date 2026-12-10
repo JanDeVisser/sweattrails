@@ -5,9 +5,11 @@
  *
  * Tests asking Claude for a search: the settings, the request, and
  * reading canned answers (specs/72-ask-for-activities.md), and sending
- * the hotspots (specs/73-ambiguous-places.md).
+ * the hotspots (specs/73-ambiguous-places.md), and asking with `ant`'s
+ * login (specs/74-claude-login.md).
  */
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 #include <set>
@@ -38,10 +40,11 @@ void test_settings()
     CHECK(claude_settings(settings, "  ") == (ClaudeSettings { .api_key = "sk-settings", .model = "claude-sonnet-5-5" }));
     CHECK(claude_settings(parse(R"({ "anthropic": { "api_key": "sk" } })"), { }) == (ClaudeSettings { .api_key = "sk", .model = "claude-haiku-5-5" }));
     CHECK(claude_settings(parse(R"({ "anthropic": { "model": "claude-sonnet-5-5" } })"), "sk-env") == (ClaudeSettings { .api_key = "sk-env", .model = "claude-sonnet-5-5" }));
-    // Without a key, Claude isn't set up.
-    CHECK(!claude_settings(parse(R"({ "anthropic": { "api_key": "" } })"), { }));
-    CHECK(!claude_settings(parse(R"({ })"), { }));
-    CHECK(!claude_settings(JSONValue { }, { }));
+    // Without a key, it's up to `ant`.
+    CHECK(claude_settings(parse(R"({ "anthropic": { "api_key": "" } })"), { }) == (ClaudeSettings { }));
+    CHECK(claude_settings(parse(R"({ "anthropic": { "model": "claude-sonnet-5-5" } })"), { }) == (ClaudeSettings { .model = "claude-sonnet-5-5" }));
+    CHECK(claude_settings(parse(R"({ })"), { }) == (ClaudeSettings { }));
+    CHECK(claude_settings(JSONValue { }, { }) == (ClaudeSettings { }));
 }
 
 // Sending the hotspots is on when the setting is missing or `true`, and
@@ -50,7 +53,7 @@ void test_send_hotspots()
 {
     auto const sends = [](std::string_view anthropic) {
         auto const settings = claude_settings(parse(std::format(R"({{ "anthropic": {{ "api_key": "sk"{} }} }})", anthropic)), { });
-        return settings && settings->send_hotspots;
+        return settings.send_hotspots;
     };
     CHECK(sends(""));
     CHECK(sends(R"(, "send_hotspots": true)"));
@@ -59,8 +62,11 @@ void test_send_hotspots()
     CHECK(!sends(R"(, "send_hotspots": "no")"));
     CHECK(!sends(R"(, "send_hotspots": 1)"));
     CHECK(!sends(R"(, "send_hotspots": null)"));
-    CHECK(claude_settings(parse("{ }"), "sk-env")->send_hotspots);
+    CHECK(claude_settings(parse("{ }"), "sk-env").send_hotspots);
 }
+
+ClaudeAuth const KeyAuth { .kind = ClaudeAuth::Kind::ApiKey, .secret = "sk-test" };
+ClaudeAuth const TokenAuth { .kind = ClaudeAuth::Kind::Token, .secret = "tok-test" };
 
 SearchQuestion question()
 {
@@ -74,7 +80,7 @@ SearchQuestion question()
 // The system prompt of the request for `asked`.
 std::string system_of(SearchQuestion const &asked)
 {
-    auto const request = search_request(ClaudeSettings { .api_key = "sk-test" }, asked);
+    auto const request = search_request(ClaudeSettings { }, KeyAuth, asked);
     return parse(request.body).try_get<std::string>("system").value_or("");
 }
 
@@ -109,12 +115,13 @@ void test_request_without_hotspots()
 // The question, today and the sports, and nothing else.
 void test_request()
 {
-    auto const request = search_request(ClaudeSettings { .api_key = "sk-test", .model = "claude-haiku-5-5" }, question());
+    auto const request = search_request(ClaudeSettings { .model = "claude-haiku-5-5" }, KeyAuth, question());
     CHECK_EQ(request.method, "POST");
     CHECK_EQ(request.url, "https://api.anthropic.com/v1/messages");
     CHECK_EQ(request.timeout, 30L);
     std::set<std::string> const headers { request.headers.begin(), request.headers.end() };
     CHECK(headers.contains("x-api-key: sk-test"));
+    CHECK(std::ranges::none_of(headers, [](auto const &header) { return header.starts_with("Authorization"); }));
     CHECK(headers.contains("anthropic-version: 2026-10-21"));
     CHECK(headers.contains("Content-Type: application/json"));
 
@@ -234,6 +241,28 @@ void test_unreadable()
     check(HttpResponse { .status = 200, .body = R"({ "content": [], "stop_reason": "end_turn" })" }, "content");
 }
 
+// A runner that must not run.
+std::expected<ProgramOutput, LibCError> no_run(std::vector<std::string> const &command)
+{
+    CHECK(command.empty());
+    return std::unexpected(LibCError { "ran" });
+}
+
+// A runner standing in for `ant`, which says `output`, and keeps the
+// commands it was given.
+struct FakeAnt {
+    std::expected<ProgramOutput, LibCError> output { ProgramOutput { .out = "  tok-ant\n" } };
+    std::vector<std::vector<std::string>>   commands { };
+
+    ProgramRunner runner()
+    {
+        return [this](std::vector<std::string> const &command) {
+            commands.push_back(command);
+            return output;
+        };
+    }
+};
+
 // The request goes out once, as made, and its answer comes back.
 void test_ask()
 {
@@ -243,12 +272,109 @@ void test_ask()
         return answer(Search);
     };
     ClaudeSettings const settings { .api_key = "sk-test" };
-    auto const           search = ask_claude(fetch, settings, question());
+    auto const           search = ask_claude(fetch, no_run, settings, question());
     CHECK(search.has_value());
     CHECK_EQ(sent.size(), 1uz);
     if (sent.size() == 1) {
-        CHECK_EQ(sent[0].body, search_request(settings, question()).body);
+        CHECK_EQ(sent[0].body, search_request(settings, KeyAuth, question()).body);
     }
+}
+
+// With a token, the request has it, and not a key.
+void test_token_request()
+{
+    auto const            request = search_request(ClaudeSettings { }, TokenAuth, question());
+    std::set<std::string> headers { request.headers.begin(), request.headers.end() };
+    CHECK(headers.contains("Authorization: Bearer tok-test"));
+    CHECK(headers.contains("anthropic-version: 2026-10-21"));
+    CHECK(std::ranges::none_of(headers, [](auto const &header) { return header.starts_with("x-api-key") || header.starts_with("anthropic-beta"); }));
+}
+
+// A key wins, and then `ant` isn't run.
+void test_auth_with_key()
+{
+    auto const auth = claude_auth(ClaudeSettings { .api_key = "sk", .ant = "/opt/homebrew/bin/ant" }, no_run);
+    CHECK(auth.has_value());
+    CHECK(auth.has_value() && auth->kind == ClaudeAuth::Kind::ApiKey && auth->secret == "sk");
+}
+
+void test_auth_with_ant()
+{
+    FakeAnt    ant;
+    auto const auth = claude_auth(ClaudeSettings { .ant = "/opt/homebrew/bin/ant" }, ant.runner());
+    CHECK(auth.has_value() && auth->kind == ClaudeAuth::Kind::Token && auth->secret == "tok-ant");
+    CHECK(ant.commands == (std::vector<std::vector<std::string>> { { "/opt/homebrew/bin/ant", "auth", "print-credentials", "--access-token" } }));
+}
+
+// Each way `ant` gives no token is NotLoggedIn, with what it said.
+void test_auth_fails()
+{
+    auto const said = [](std::expected<ProgramOutput, LibCError> output) {
+        FakeAnt ant { .output = std::move(output) };
+        auto    auth = claude_auth(ClaudeSettings { .ant = "ant" }, ant.runner());
+        CHECK(!auth.has_value());
+        if (auth) {
+            return std::string { "a token" };
+        }
+        CHECK(auth.error().kind == AskError::Kind::NotLoggedIn);
+        return auth.error().message;
+    };
+    CHECK_EQ(said(ProgramOutput { .exit_code = 1, .err = "Error: not logged in\n" }), "Error: not logged in");
+    CHECK_EQ(said(ProgramOutput { .exit_code = 1, .out = "no profile\n" }), "no profile");
+    CHECK_EQ(said(ProgramOutput { .exit_code = 2 }), "ant ended with exit code 2");
+    CHECK_EQ(said(ProgramOutput { .exit_code = 0, .out = " \n" }), "ant gave no token");
+    // A token with an error is no token.
+    CHECK_EQ(said(ProgramOutput { .exit_code = 1, .out = "tok", .err = "refresh failed" }), "refresh failed");
+    CHECK(said(std::unexpected(LibCError { "ant took longer than 5s" })).contains("took longer"));
+}
+
+// Asking with `ant` and no token doesn't fetch.
+void test_ask_not_logged_in()
+{
+    FakeAnt ant { .output = ProgramOutput { .exit_code = 1, .err = "not logged in" } };
+    auto    fetched = false;
+    auto    fetch = [&fetched](HttpRequest const &) -> std::expected<HttpResponse, LibCError> {
+        fetched = true;
+        return answer(Search);
+    };
+    auto const result = ask_claude(fetch, ant.runner(), ClaudeSettings { .ant = "ant" }, question());
+    CHECK(!result && result.error().kind == AskError::Kind::NotLoggedIn);
+    CHECK(!fetched);
+}
+
+// A refused token suggests logging in again; a refused key doesn't.
+void test_refused()
+{
+    auto const refused = [](HttpRequest const &) -> std::expected<HttpResponse, LibCError> {
+        return HttpResponse { .status = 401, .body = R"({ "type": "error", "error": { "type": "authentication_error", "message": "invalid token" } })" };
+    };
+    FakeAnt    ant;
+    auto const with_token = ask_claude(refused, ant.runner(), ClaudeSettings { .ant = "ant" }, question());
+    CHECK(!with_token && with_token.error().kind == AskError::Kind::Unreachable);
+    if (!with_token) {
+        CHECK_EQ(with_token.error().message, "invalid token (HTTP 401). Log in again with `ant auth login`.");
+    }
+    auto const with_key = ask_claude(refused, no_run, ClaudeSettings { .api_key = "sk" }, question());
+    CHECK(!with_key && with_key.error().kind == AskError::Kind::Unreachable);
+    if (!with_key) {
+        CHECK_EQ(with_key.error().message, "invalid token (HTTP 401)");
+    }
+}
+
+void test_no_login_message()
+{
+    auto const none = no_login_message({ });
+    auto const said = no_login_message("Error: not logged in.");
+    CHECK(none.contains("ANTHROPIC_API_KEY"));
+    CHECK(said.contains("ANTHROPIC_API_KEY"));
+#ifdef _WIN32
+    CHECK(!none.contains("ant "));
+    CHECK(!said.contains("not logged in"));
+#else
+    CHECK(none.contains("brew install anthropics/tap/ant"));
+    CHECK(none.contains("`ant auth login`"));
+    CHECK(said.contains("couldn't give one: Error: not logged in. Log in with `ant auth login`"));
+#endif
 }
 
 }
@@ -265,5 +391,12 @@ int main()
     test_unreachable();
     test_unreadable();
     test_ask();
+    test_token_request();
+    test_auth_with_key();
+    test_auth_with_ant();
+    test_auth_fails();
+    test_ask_not_logged_in();
+    test_refused();
+    test_no_login_message();
     return Test::test_result();
 }
