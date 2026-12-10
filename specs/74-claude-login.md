@@ -1,6 +1,6 @@
 # Logging in to Claude without copying a key
 
-Status: In review
+Status: Done
 
 <!--
 Status is one of:
@@ -232,3 +232,14 @@ Developer said).
    `test_no_descriptors_leak` (600 runs of a program and of a missing
    program, which would exhaust the descriptors if `start()` leaked).
    Both pass.
+
+Resolved, with Jan:
+
+- 1: fixed in 3be7fb7. The watchdog stops once the program has closed
+  its output, and a kill counts only when the program didn't end with
+  exit code 0. The race is too narrow for a test to hit.
+- 2: fixed in 0b3b266. The box gets `ant`'s first line, cut to 200
+  bytes on a character boundary; the whole of it goes to the log.
+- The Developer ran child_test, program_test, overlay_render_test and
+  claude_test under Wine. Jan tried a real `ant auth login` and Ctrl+F
+  without a key, by hand: it works.
