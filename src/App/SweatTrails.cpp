@@ -2589,7 +2589,11 @@ std::expected<ProgramOutput, LibCError> run_ant(std::vector<std::string> const &
 // a message that there are none.
 void show_search_results(pSweatTrails const &sweattrails, ActivitySearch const &search)
 {
-    auto const hits = run_search(sweattrails->summaries, search);
+    // The tracks only for a search through a place: the app doesn't hold
+    // them, and the file is read in tens of milliseconds.
+    auto const tracks = search.passes ? read_tracks(tracks_path(sweattrails->storage)) : ActivityTracks { };
+    auto const hits = run_search(sweattrails->summaries, search, tracks);
+    // While the summaries are read, the tracks are built too.
     auto const incomplete = sweattrails->reading_summaries;
     if (hits.empty()) {
         message_box(no_matches_message(search, incomplete));
