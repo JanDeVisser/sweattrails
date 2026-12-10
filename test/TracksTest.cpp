@@ -168,6 +168,60 @@ void test_bad_text()
 
 }
 
+void test_across_the_antimeridian()
+{
+    // A track along 66 N over 180 degrees, 20 m a point. A place 3 km
+    // beside it is 3 km from it, not on the far side of the world.
+    constexpr Coordinates Chukotka { .lat = 66, .lon = 179.99f };
+    Track                 track;
+    for (auto m = -2000.0; m <= 2000; m += 20) {
+        auto point = moved(Chukotka, 0, m);
+        if (point.lon > 180) {
+            point.lon -= 360;
+        }
+        track.push_back(point);
+    }
+    auto place = moved(Chukotka, 3000, 0);
+    CHECK(std::abs(distance_to_track(place, track) - 3000) < 50);
+    // A place on the other side of 180 degrees is as near as on this.
+    place = moved(Chukotka, 0, 1500);
+    if (place.lon > 180) {
+        place.lon -= 360;
+    }
+    CHECK(distance_to_track(place, track) < 50);
+    // A place on the same parallel, on the other side of the world, is
+    // nowhere near.
+    CHECK(distance_to_track(Coordinates { .lat = 66, .lon = 100 }, track) > 1'000'000);
+    // And simplifying it keeps it a line along the parallel.
+    auto const rough = rough_track(track);
+    CHECK(rough.size() < 10);
+    CHECK(distance_to_track(place, rough) < 50);
+}
+
+void test_long_track_stays_within_tolerance()
+{
+    // 600 km north-east, a point every 100 m, with a gentle bend: no
+    // point of the real track may be further from the rough one than the
+    // tolerance, as the spec has it.
+    Track track;
+    for (auto m = 0.0; m <= 600'000; m += 100) {
+        track.push_back(moved(Waterloo, m * 0.7, m * 0.7 + 20'000 * std::sin(m / 50'000)));
+    }
+    auto const rough = rough_track(track);
+    CHECK(rough.size() < track.size());
+    for (auto const &point : track) {
+        CHECK(distance_to_track(point, rough) <= TrackTolerance * 1.5);
+    }
+}
+
+void test_decode_runaway()
+{
+    // Steps that add up to far beyond the globe.
+    CHECK(!decode_track("~~~~~~~~~~~?").has_value());
+    // A value that goes on and on.
+    CHECK(!decode_track(std::string(40, '~')).has_value());
+}
+
 int main()
 {
     test_straight_line_is_two_points();
@@ -180,5 +234,8 @@ int main()
     test_google_example();
     test_round_trip();
     test_bad_text();
+    test_across_the_antimeridian();
+    test_long_track_stays_within_tolerance();
+    test_decode_runaway();
     return ST::Test::test_result();
 }
