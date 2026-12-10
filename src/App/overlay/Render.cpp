@@ -11,10 +11,6 @@
 #include <map>
 #include <system_error>
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
-
 #include <StringUtil.h>
 
 #include <overlay/Fields.h>
@@ -381,53 +377,6 @@ std::vector<std::string> ffmpeg_arguments(RenderSettings const &settings, Activi
         "-n",
         output.string(),
     };
-}
-
-namespace {
-
-#ifdef _WIN32
-constexpr char PathSeparator = ';';
-#else
-constexpr char PathSeparator = ':';
-#endif
-
-// Windows has no permission to run a file: a program is a file whose name
-// ends in .exe.
-bool is_program(fs::path const &file)
-{
-    std::error_code ec { };
-    if (!fs::is_regular_file(file, ec)) {
-        return false;
-    }
-#ifdef _WIN32
-    return true;
-#else
-    return ::access(file.c_str(), X_OK) == 0;
-#endif
-}
-
-}
-
-std::optional<fs::path> find_program(std::string_view name, std::string_view path, std::vector<fs::path> const &extra)
-{
-#ifdef _WIN32
-    auto const file_name = std::format("{}.exe", name);
-#else
-    auto const file_name = std::string { name };
-#endif
-    std::vector<fs::path> dirs;
-    for (auto const &dir : split(path, PathSeparator)) {
-        if (!dir.empty()) {
-            dirs.emplace_back(dir);
-        }
-    }
-    dirs.insert(dirs.end(), extra.begin(), extra.end());
-    for (auto const &dir : dirs) {
-        if (auto const program = dir / file_name; is_program(program)) {
-            return program;
-        }
-    }
-    return { };
 }
 
 double estimated_gigabytes(Resolution const &resolution, RenderRange const &range)

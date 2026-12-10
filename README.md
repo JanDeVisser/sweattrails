@@ -321,16 +321,33 @@ about 10 km where at least 5 of your activities start, each as a rough
 centre and radius. Nothing else about your activities goes: not the
 activities themselves, their routes or times, or how many there are.
 `"anthropic": { "send_hotspots": false }` in the settings leaves the
-areas out; then "Union St" is the best known one. Asking needs an
-Anthropic API key (from https://console.anthropic.com), in
-`settings.json`:
+areas out; then "Union St" is the best known one.
+
+Asking needs a login to the Anthropic API. On macOS and Linux, the easy
+way is Anthropic's command line tool, `ant`: install it (`brew install
+anthropics/tap/ant` on macOS, a release from
+https://github.com/anthropics/anthropic-cli/releases on Linux) and log
+in once:
+
+```sh
+ant auth login
+```
+
+It opens the browser to log in to the Claude Console, where you pick
+the organization and workspace. SweatTrails asks `ant` for a token
+before each question, and `ant` keeps the login fresh: there's no key
+to copy or keep secret. `ant profile activate <name>` chooses which of
+your logins is used.
+
+The alternative, and the only way on Windows, is an API key (from
+https://console.anthropic.com), in `settings.json`:
 
 ```json
 "anthropic": { "api_key": "sk-ant-..." }
 ```
 
-or in the environment variable `ANTHROPIC_API_KEY`, which wins. The
-model is Claude Haiku, which is fast and cheap; `"anthropic": { "model":
+or in the environment variable `ANTHROPIC_API_KEY`, which wins. With a
+key, `ant` isn't used. The model is Claude Haiku, which is fast and cheap; `"anthropic": { "model":
 "..." }` picks another.
 
 ## Filling a gap

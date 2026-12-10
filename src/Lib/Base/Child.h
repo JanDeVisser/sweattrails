@@ -35,6 +35,15 @@ struct Child {
         bool discard_stdout { false };
         // The file the program's stderr goes to, instead of the app's.
         std::optional<std::filesystem::path> stderr_file { };
+        // Pipes from the program's stdout and stderr, for read_output().
+        // Wins over discard_stdout and stderr_file.
+        bool pipe_output { false };
+    };
+
+    // What the program wrote, with pipe_output.
+    struct Output {
+        std::string out { };
+        std::string err { };
     };
 
     // Starts `command`: the program, looked for on the PATH, and its
@@ -49,6 +58,9 @@ struct Child {
     // has gone.
     bool write(std::span<unsigned char const> bytes);
     void close_stdin();
+    // Reads all the program writes to stdout and stderr, until it closes
+    // both, which it does by ending, or by being killed.
+    std::expected<Output, LibCError> read_output();
     // Waits for the program to end, and returns its exit code. A program
     // killed by a signal is an error. Windows has no signals: there a
     // killed program ends with exit code 1.

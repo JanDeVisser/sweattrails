@@ -98,6 +98,58 @@ void test_stdin_and_stderr()
     CHECK_EQ(contents(log), "frame=1\rdone\n");
 }
 
+void test_output()
+{
+    auto child = Child::start({ FAKE_PROGRAM, "stdout", "out\n", "stderr", "err\n", "stdout", "more" }, Child::Options { .pipe_output = true });
+    CHECK(child.has_value());
+    if (!child) {
+        return;
+    }
+    auto const output = child->read_output();
+    CHECK(output.has_value());
+    CHECK_EQ(output->out, "out\nmore");
+    CHECK_EQ(output->err, "err\n");
+    CHECK_EQ(child->wait().value_or(-1), 0);
+}
+
+// More than a pipe holds, on both pipes at once: reading one only would
+// leave the program waiting to write to the other.
+void test_lots_of_output()
+{
+    auto const size = 1 << 20;
+    auto       child = Child::start({ FAKE_PROGRAM, "bytes", std::to_string(size) }, Child::Options { .pipe_output = true });
+    CHECK(child.has_value());
+    if (!child) {
+        return;
+    }
+    auto const output = child->read_output();
+    CHECK(output.has_value());
+    CHECK_EQ(output->out.size(), static_cast<size_t>(size));
+    CHECK_EQ(output->err.size(), static_cast<size_t>(size));
+    CHECK_EQ(child->wait().value_or(-1), 0);
+}
+
+// Killing the program ends the reading.
+void test_kill_while_reading()
+{
+    auto child = Child::start({ FAKE_PROGRAM, "stdout", "early", "sleep", "30000" }, Child::Options { .pipe_output = true });
+    CHECK(child.has_value());
+    if (!child) {
+        return;
+    }
+    auto const  started = std::chrono::steady_clock::now();
+    std::thread killer { [&child]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds { 300 });
+        child->kill();
+    } };
+    auto const output = child->read_output();
+    killer.join();
+    CHECK(output.has_value());
+    CHECK_EQ(output->out, "early");
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds { 10 });
+    child->wait();
+}
+
 // Writing to a program that has gone fails, and doesn't end the app.
 void test_write_after_exit()
 {
@@ -159,6 +211,9 @@ int main()
     test_arguments();
     test_stdin_and_stderr();
     test_write_after_exit();
+    test_output();
+    test_lots_of_output();
+    test_kill_while_reading();
     test_kill();
     test_kill_while_waiting();
     return test_result();

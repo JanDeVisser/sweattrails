@@ -119,6 +119,28 @@ std::string api_error(HttpResponse const &response)
     return std::format("HTTP {}", response.status);
 }
 
+// What `ant` said, for a message box: its first line, cut short. A Go
+// program that panics says a lot. The whole of it goes to the log.
+constexpr size_t AntMessageLength = 200;
+
+std::string ant_message(std::string_view said)
+{
+    auto const line = strip(said.substr(0, said.find('\n')));
+    if (line != said || line.size() > AntMessageLength) {
+        warning(ST, "ant: {}", said);
+    }
+    if (line.size() <= AntMessageLength) {
+        return std::string { line };
+    }
+    // Not in the middle of a character: UTF-8's continuation bytes are
+    // 10xxxxxx.
+    auto end = AntMessageLength;
+    while (end > 0 && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80) {
+        --end;
+    }
+    return std::format("{}…", strip(line.substr(0, end)));
+}
+
 AskResult unreadable(std::string message, std::string answer)
 {
     return std::unexpected(AskError { .kind = AskError::Kind::Unreadable, .message = std::move(message), .answer = std::move(answer) });
@@ -145,25 +167,22 @@ std::optional<std::string> answer_text(JSONValue const &json)
 
 }
 
-std::optional<ClaudeSettings> claude_settings(JSONValue const &settings, std::optional<std::string_view> variable)
+ClaudeSettings claude_settings(JSONValue const &settings, std::optional<std::string_view> variable)
 {
-    std::optional<std::string> key;
+    std::string key;
     if (variable && !strip(*variable).empty()) {
         key = std::string { strip(*variable) };
     } else {
-        key = anthropic_setting(settings, "api_key");
-    }
-    if (!key) {
-        return { };
+        key = anthropic_setting(settings, "api_key").value_or("");
     }
     return ClaudeSettings {
-        .api_key = std::move(*key),
+        .api_key = std::move(key),
         .model = anthropic_setting(settings, "model").value_or(DefaultClaudeModel),
         .send_hotspots = sends_hotspots(settings),
     };
 }
 
-HttpRequest search_request(ClaudeSettings const &settings, SearchQuestion const &question)
+HttpRequest search_request(ClaudeSettings const &settings, ClaudeAuth const &auth, SearchQuestion const &question)
 {
     auto format = JSONValue::object();
     format.set("type", JSONValue { "json_schema" });
@@ -190,7 +209,9 @@ HttpRequest search_request(ClaudeSettings const &settings, SearchQuestion const 
         .url = MessagesUrl,
         .headers = {
             "Content-Type: application/json",
-            std::format("x-api-key: {}", settings.api_key),
+            (auth.kind == ClaudeAuth::Kind::ApiKey)
+                ? std::format("x-api-key: {}", auth.secret)
+                : std::format("Authorization: Bearer {}", auth.secret),
             std::format("anthropic-version: {}", ApiVersion),
         },
         .body = body.serialize(),
@@ -229,14 +250,75 @@ AskResult parse_search_answer(std::expected<HttpResponse, LibCError> const &resp
     return std::move(*search);
 }
 
-AskResult ask_claude(HttpFetch const &fetch, ClaudeSettings const &settings, SearchQuestion const &question)
+std::expected<ClaudeAuth, AskError> claude_auth(ClaudeSettings const &settings, ProgramRunner const &run)
 {
-    auto const request = search_request(settings, question);
-    auto       ret = parse_search_answer(fetch(request));
+    if (!settings.api_key.empty()) {
+        return ClaudeAuth { .kind = ClaudeAuth::Kind::ApiKey, .secret = settings.api_key };
+    }
+    auto const not_logged_in = [](std::string_view message) {
+        return std::unexpected(AskError { .kind = AskError::Kind::NotLoggedIn, .message = ant_message(message) });
+    };
+    auto const output = run({ settings.ant.string(), "auth", "print-credentials", "--access-token" });
+    if (!output) {
+        return not_logged_in(output.error().to_string());
+    }
+    auto const token = strip(output->out);
+    if (output->exit_code == 0 && !token.empty()) {
+        return ClaudeAuth { .kind = ClaudeAuth::Kind::Token, .secret = std::string { token } };
+    }
+    // Whatever it said: that it has no login, or why it can't refresh it.
+    if (auto const said = strip(output->err); !said.empty()) {
+        return not_logged_in(said);
+    }
+    if (output->exit_code != 0 && !token.empty()) {
+        return not_logged_in(token);
+    }
+    if (output->exit_code != 0) {
+        return not_logged_in(std::format("ant ended with exit code {}", output->exit_code));
+    }
+    return not_logged_in("ant gave no token");
+}
+
+AskResult ask_claude(HttpFetch const &fetch, ProgramRunner const &run, ClaudeSettings const &settings, SearchQuestion const &question)
+{
+    auto const auth = claude_auth(settings, run);
+    if (!auth) {
+        return std::unexpected(auth.error());
+    }
+    auto const response = fetch(search_request(settings, *auth, question));
+    auto       ret = parse_search_answer(response);
+    // A login that's gone, or that the API no longer takes: a new one may do.
+    if (!ret && auth->kind == ClaudeAuth::Kind::Token && response && response->status == 401) {
+        ret.error().message += ". Log in again with `ant auth login`.";
+    }
     if (!ret && ret.error().kind == AskError::Kind::Unreadable) {
         warning(ST, "Claude's answer couldn't be read: {}: {}", ret.error().message, ret.error().answer);
     }
     return ret;
+}
+
+std::string no_login_message(std::optional<std::string_view> ant_said)
+{
+    constexpr char const KeyText[] = "put an API key in the settings, as \"anthropic\": { \"api_key\": \"...\" }, "
+                                     "or in the environment variable ANTHROPIC_API_KEY. The README says how.";
+#ifdef _WIN32
+    (void) ant_said;
+    return std::format("Asking for activities needs an Anthropic API key: {}", KeyText);
+#else
+    if (ant_said) {
+        // It goes in a sentence of ours.
+        auto said = strip(*ant_said);
+        while (said.ends_with('.')) {
+            said.remove_suffix(1);
+        }
+        return std::format("Asking for activities needs a login to Anthropic, and `ant` couldn't give one: {}. "
+                           "Log in with `ant auth login`, or {}",
+            said, KeyText);
+    }
+    return std::format("Asking for activities needs a login to Anthropic. Install Anthropic's command line tool, ant "
+                       "(brew install anthropics/tap/ant), and log in once with `ant auth login`. Or {}",
+        KeyText);
+#endif
 }
 
 }
