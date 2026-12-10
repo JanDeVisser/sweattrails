@@ -23,11 +23,40 @@ namespace {
 // of starts.
 constexpr float64 CellSize = 0.01;
 
-// A cell's starts: how many, and where they are on average.
+// A cell's starts: how many, where they are on average, and how far
+// they spread, so that a hotspot's radius covers them all.
 struct Cell {
     float64 lat_sum { 0 };
     float64 lon_sum { 0 };
     size_t  count { 0 };
+    float32 south { 90 };
+    float32 north { -90 };
+    float32 west { 180 };
+    float32 east { -180 };
+
+    void add(Coordinates const &start)
+    {
+        lat_sum += start.lat;
+        lon_sum += start.lon;
+        ++count;
+        south = std::min(south, start.lat);
+        north = std::max(north, start.lat);
+        west = std::min(west, start.lon);
+        east = std::max(east, start.lon);
+    }
+
+    // The farthest of its starts from `point` is no farther than the
+    // farthest corner of the box around them.
+    [[nodiscard]] float64 farthest_from(Coordinates const &point) const
+    {
+        float64 ret = 0;
+        for (auto const lat : { south, north }) {
+            for (auto const lon : { west, east }) {
+                ret = std::max(ret, distance_between(point, Coordinates { .lat = lat, .lon = lon }));
+            }
+        }
+        return ret;
+    }
 
     [[nodiscard]] Coordinates mean() const
     {
@@ -51,9 +80,7 @@ std::vector<Cell> start_cells(ActivitySummaries const &summaries)
         counted.insert(summary.source.file);
         auto const &start = *summary.start_position;
         auto       &cell = cells[{ static_cast<int>(std::floor(start.lat / CellSize)), static_cast<int>(std::floor(start.lon / CellSize)) }];
-        cell.lat_sum += start.lat;
-        cell.lon_sum += start.lon;
-        ++cell.count;
+        cell.add(start);
     }
     std::vector<Cell> ret;
     for (auto const &[_, cell] : cells) {
@@ -103,7 +130,7 @@ Hotspot hotspot_of(std::vector<Cell> const &cells, std::vector<size_t> const &me
     Coordinates const centre { .lat = rounded(mean.lat), .lon = rounded(mean.lon) };
     float64           farthest = 0;
     for (auto const member : members) {
-        farthest = std::max(farthest, distance_between(centre, cells[member].mean()));
+        farthest = std::max(farthest, cells[member].farthest_from(centre));
     }
     return Hotspot {
         .centre = centre,
