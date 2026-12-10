@@ -337,17 +337,22 @@ struct WeatherArrived {
 };
 
 // Sent by the thread that asks Claude for activities: the question, and
-// the search, or why there's none (specs/72-ask-for-activities.md).
+// the search, or why there's none (specs/72-ask-for-activities.md). For
+// a search through a place, the tracks, which that thread reads so that
+// the UI doesn't wait for them (specs/75-through-and-along.md).
 struct ClaudeAnswered {
-    std::string question { };
-    AskResult   result { };
+    std::string                   question { };
+    AskResult                     result { };
+    std::optional<ActivityTracks> tracks { };
 };
 
 // The last question asked for activities and its search, kept while the
-// app runs: Enter on the same question shows its results again.
+// app runs: Enter on the same question shows its results again. And the
+// tracks it was run over, until the summaries change.
 struct LastAsk {
-    std::string    question { };
-    ActivitySearch search { };
+    std::string                   question { };
+    ActivitySearch                search { };
+    std::optional<ActivityTracks> tracks { };
 };
 
 // Sent by the ReadGearPicks job: the gear picked in the sidecars.

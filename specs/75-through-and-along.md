@@ -314,11 +314,32 @@ constexpr float64 MinPassesRadius = 1; // km
   at `tracks[file].legs[leg.value_or(0)]`. No track, or an empty one,
   doesn't match. A multisport activity matches when one leg meets all
   the conditions, as now.
-- `show_search_results()` reads `tracks.json` only for a search with
-  `passes`, on the UI thread: a 1.5 MB file is read in a few tens of
-  milliseconds, once per question. While the summaries are being read,
+- **Changed while building**: `tracks.json` is read only for a search
+  with `passes`, by the thread that asks Claude, after the answer, not
+  on the UI thread: on Jan's store, in the Debug build the bundle runs,
+  it takes 340 ms. The tracks come with `ClaudeAnswered`, and `LastAsk`
+  keeps them, so that Enter on the same question shows its results
+  again without reading them. They're dropped when the summaries are
+  updated, as they may be out of date then, and read on the UI thread
+  if that question is shown again. While the summaries are being read,
   which includes building the tracks, the results say they may be
   incomplete, as spec 72's do.
+
+#### Measured on Jan's store
+
+With a throwaway program over a copy of the data directory whose
+`activity` is a link to the real one (Debug build, as the bundle runs):
+
+- Building `tracks.json` from scratch with the summaries current: 120
+  chunks, 284 s, and the summaries never fewer than all 6,153 in any
+  chunk. The tracks file adds about 0.4 s a chunk (339 ms to read, 73
+  ms to write): about 50 s of the 284. The rest is reading the FIT
+  files, and `summaries.json`'s 1.2 s a chunk that was there before.
+- `tracks.json`: 1.7 MB, 5,962 files, 185,253 points.
+- Through Elora (1 km): 42 activities, against 3 that start within 1 km
+  of it. Through St. Jacobs: 49, against 5. Each search took 10 ms.
+- The summaries built again came out the same, but for 2 whose power,
+  NP and HR load had changed with code since they were summarized.
 
 Nothing here belongs in `src/Lib/Widget`: there's no new GUI.
 

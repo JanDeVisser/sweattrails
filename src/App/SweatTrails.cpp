@@ -2585,14 +2585,17 @@ std::expected<ProgramOutput, LibCError> run_ant(std::vector<std::string> const &
     return run_program(command, AntTimeLimit);
 }
 
-// The activities `search` finds in the summaries there are, in a list, or
-// a message that there are none.
-void show_search_results(pSweatTrails const &sweattrails, ActivitySearch const &search)
+// The activities the search asked finds in the summaries there are, in a
+// list, or a message that there are none.
+void show_search_results(pSweatTrails const &sweattrails, LastAsk &asked)
 {
-    // The tracks only for a search through a place: the app doesn't hold
-    // them, and the file is read in tens of milliseconds.
-    auto const tracks = search.passes ? read_tracks(tracks_path(sweattrails->storage)) : ActivityTracks { };
-    auto const hits = run_search(sweattrails->summaries, search, tracks);
+    auto const &search = asked.search;
+    // The asking thread read the tracks for a search through a place. Not
+    // when the summaries have changed since: then they're read here.
+    if (search.passes && !asked.tracks) {
+        asked.tracks = read_tracks(tracks_path(sweattrails->storage));
+    }
+    auto const hits = run_search(sweattrails->summaries, search, asked.tracks.value_or(ActivityTracks { }));
     // While the summaries are read, the tracks are built too.
     auto const incomplete = sweattrails->reading_summaries;
     if (hits.empty()) {
@@ -2630,13 +2633,19 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
         .hotspots = settings->send_hotspots ? hotspots(sweattrails->summaries) : std::vector<Hotspot> { },
     };
     sweattrails->ask_thread = std::jthread {
-        [settings = *settings, asked = std::move(asked)](std::stop_token const &stop) {
+        [settings = *settings, asked = std::move(asked), tracks_file = tracks_path(sweattrails->storage)](std::stop_token const &stop) {
             auto result = ask_claude(stoppable_fetch(stop), run_ant, settings, asked);
             // The app is quitting, and may be gone already.
             if (stop.stop_requested()) {
                 return;
             }
-            SweatTrails::the()->notify<NotificationType::ClaudeAnswered>(ClaudeAnswered { .question = asked.question, .result = std::move(result) });
+            // Here, not on the UI thread: it takes a few hundred
+            // milliseconds in a debug build.
+            std::optional<ActivityTracks> tracks;
+            if (result && result->passes) {
+                tracks = read_tracks(tracks_file);
+            }
+            SweatTrails::the()->notify<NotificationType::ClaudeAnswered>(ClaudeAnswered { .question = asked.question, .result = std::move(result), .tracks = std::move(tracks) });
         }
     };
 }
@@ -2651,7 +2660,7 @@ void open_ask_prompt(pSweatTrails const &sweattrails, std::string const &questio
             return;
         }
         if (st->last_ask && st->last_ask->question == asked) {
-            show_search_results(st, st->last_ask->search);
+            show_search_results(st, *st->last_ask);
             return;
         }
         ask_for_activities(st, asked);
@@ -3202,8 +3211,8 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
         message_box(not_a_search_message(search));
         return;
     }
-    the->last_ask = LastAsk { .question = answered.question, .search = search };
-    show_search_results(the, search);
+    the->last_ask = LastAsk { .question = answered.question, .search = search, .tracks = answered.tracks };
+    show_search_results(the, *the->last_ask);
 }
 
 void SweatTrails::notif_summaries_updated(Notification::Payload const &data)
@@ -3211,6 +3220,11 @@ void SweatTrails::notif_summaries_updated(Notification::Payload const &data)
     auto const &updated = std::get<SummariesUpdated>(data);
     auto const  the = SweatTrails::the();
     the->summaries = updated.summaries;
+    // The tracks went with the summaries: the last question's are read
+    // again when it's asked again.
+    if (the->last_ask) {
+        the->last_ask->tracks.reset();
+    }
     the->summaries_screen->set_summaries(updated.summaries);
     // Working out the gear's totals goes over every activity: not while
     // the screen is closed, as it's given the summaries when it opens.
