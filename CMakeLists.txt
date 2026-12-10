@@ -326,6 +326,7 @@ add_executable(
         src/App/storage/Comparison.cpp
         src/App/storage/Recordings.cpp
         src/App/storage/Laps.cpp
+        src/App/storage/Hotspots.cpp
         src/App/storage/Search.cpp
         src/App/storage/Summaries.cpp
         src/App/storage/Gear.cpp
@@ -1067,9 +1068,18 @@ target_include_directories(search_test PRIVATE src/App)
 target_link_libraries(search_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
+        hotspots_test
+        test/HotspotsTest.cpp
+        src/App/storage/Hotspots.cpp
+        src/App/Coordinates.cpp
+)
+target_include_directories(hotspots_test PRIVATE src/App)
+
+sweattrails_test(
         claude_test
         test/ClaudeTest.cpp
         src/App/Claude.cpp
+        src/App/storage/Hotspots.cpp
         src/App/storage/Search.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
