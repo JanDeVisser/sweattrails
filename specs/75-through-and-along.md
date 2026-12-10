@@ -1,6 +1,6 @@
 # Activities through and along a place
 
-Status: In review, on branch feature/75-through-and-along
+Status: Done
 
 <!--
 Status is one of:
