@@ -152,6 +152,24 @@ std::expected<std::optional<Near>, LibCError> decode_near(JSONValue const &json)
     };
 }
 
+std::expected<std::optional<Passes>, LibCError> decode_passes(JSONValue const &json)
+{
+    auto const passes = present(json, "passes");
+    if (!passes) {
+        return std::optional<Passes> { };
+    }
+    auto const lat = passes->try_get<float64>("lat");
+    auto const lon = passes->try_get<float64>("lon");
+    auto const radius = passes->try_get<float64>("radius_km");
+    if (!lat || !lon || !radius || *radius <= 0) {
+        return std::unexpected(LibCError { "`passes` isn't a place and a radius: `{}`", passes->serialize() });
+    }
+    return Passes {
+        .point = Coordinates { .lat = static_cast<float32>(*lat), .lon = static_cast<float32>(*lon) },
+        .radius_km = std::max(*radius, MinPassesRadius),
+    };
+}
+
 std::expected<std::vector<std::string>, LibCError> decode_words(JSONValue const &json)
 {
     if (!present(json, "title_words")) {
@@ -259,7 +277,7 @@ JSONValue sports_schema(std::span<SportCondition const> sports)
     return ret;
 }
 
-bool matches(ActivitySummary const &summary, ActivitySearch const &search)
+bool matches(ActivitySummary const &summary, ActivitySearch const &search, ActivityTracks const &tracks)
 {
     if (!search.sports.empty()) {
         auto const sport_matches = [&summary](SportCondition const &condition) {
@@ -277,6 +295,12 @@ bool matches(ActivitySummary const &summary, ActivitySearch const &search)
     }
     if (search.near) {
         if (!summary.start_position || distance_between(search.near->centre, *summary.start_position) > search.near->radius_km * 1000) {
+            return false;
+        }
+    }
+    if (search.passes) {
+        auto const *track = summary_track(tracks, summary);
+        if (!track || distance_to_track(search.passes->point, *track) > search.passes->radius_km * 1000) {
             return false;
         }
     }
@@ -330,7 +354,7 @@ bool Bounds::contains(float64 value) const
 
 bool ActivitySearch::has_conditions() const
 {
-    return !sports.empty() || from || to || near || distance_km.given() || moving_minutes.given() || ascent_m.given() || !title_words.empty();
+    return !sports.empty() || from || to || near || passes || distance_km.given() || moving_minutes.given() || ascent_m.given() || !title_words.empty();
 }
 
 std::string sport_name(FIT::sport sport)
@@ -376,11 +400,17 @@ JSONValue search_schema(std::span<SportCondition const> sports)
         { "lon", number_schema("Longitude of the place, in degrees") },
         { "radius_km", number_schema("How far from the place the activity may start, in km") },
     });
+    auto passes = object_schema({
+        { "lat", number_schema("Latitude of the place, in degrees") },
+        { "lon", number_schema("Longitude of the place, in degrees") },
+        { "radius_km", number_schema("How close to the place the activity's track has to come, in km") },
+    });
     return object_schema({
         { "sports", sports_schema(sports) },
         { "from", nullable(date) },
         { "to", nullable(date) },
         { "near", nullable(near) },
+        { "passes", nullable(passes) },
         { "min_distance_km", number_schema("km") },
         { "max_distance_km", number_schema("km") },
         { "min_moving_minutes", number_schema("Moving time, in minutes") },
@@ -406,6 +436,7 @@ std::expected<ActivitySearch, LibCError> decode_search(JSONValue const &json)
         .from = TRY_EVAL(optional_day(json, "from")),
         .to = TRY_EVAL(optional_day(json, "to")),
         .near = TRY_EVAL(decode_near(json)),
+        .passes = TRY_EVAL(decode_passes(json)),
         .distance_km = TRY_EVAL(bounds(json, "distance_km")),
         .moving_minutes = TRY_EVAL(bounds(json, "moving_minutes")),
         .ascent_m = TRY_EVAL(bounds(json, "ascent_m")),
@@ -415,7 +446,7 @@ std::expected<ActivitySearch, LibCError> decode_search(JSONValue const &json)
     return ret;
 }
 
-std::vector<SearchHit> run_search(ActivitySummaries const &summaries, ActivitySearch const &search)
+std::vector<SearchHit> run_search(ActivitySummaries const &summaries, ActivitySearch const &search, ActivityTracks const &tracks)
 {
     if (!search.has_conditions()) {
         return { };
@@ -428,7 +459,7 @@ std::vector<SearchHit> run_search(ActivitySummaries const &summaries, ActivitySe
             continue;
         }
         by_file[summary.source.file].push_back(&summary);
-        if (matches(summary, search)) {
+        if (matches(summary, search, tracks)) {
             matched.insert(summary.source.file);
         }
     }
