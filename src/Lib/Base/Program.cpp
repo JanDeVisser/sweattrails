@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <atomic>
 #include <condition_variable>
 #include <format>
 #include <mutex>
@@ -80,24 +79,31 @@ std::expected<ProgramOutput, LibCError> run_program(std::vector<std::string> con
     auto &child = *started;
     child.close_stdin();
 
-    // Killing the program closes its pipes, which ends read_output().
-    std::atomic<bool>           too_long { false };
+    // Killing the program closes its pipes, which ends read_output(). Once
+    // they're closed, the program has ended, and isn't killed.
     std::mutex                  mutex;
     std::condition_variable_any done;
+    bool                        ended { false };
+    bool                        killed { false };
     std::jthread                watchdog { [&](std::stop_token const &stop) {
         std::unique_lock lock { mutex };
-        done.wait_for(lock, stop, time_limit, [] { return false; });
-        if (!stop.stop_requested()) {
-            too_long = true;
+        if (!done.wait_for(lock, stop, time_limit, [&ended] { return ended; }) && !stop.stop_requested()) {
+            killed = true;
             child.kill();
         }
     } };
     auto output = child.read_output();
+    {
+        std::lock_guard lock { mutex };
+        ended = true;
+    }
+    done.notify_all();
     auto exit_code = child.wait();
     watchdog.request_stop();
     watchdog.join();
 
-    if (too_long) {
+    // A program that ended well just as it was killed took long enough.
+    if (killed && !(exit_code && *exit_code == 0)) {
         return std::unexpected(LibCError { std::format("{} took longer than {}", command.front(), std::chrono::duration<double> { time_limit }) });
     }
     TRY(output);
