@@ -8,6 +8,7 @@
  */
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 #include <storage/Tracks.h>
@@ -214,12 +215,32 @@ void test_long_track_stays_within_tolerance()
     }
 }
 
+// One value as the polyline encoding has it: the sign in the lowest bit,
+// then 5 bits at a time, 0x20 saying more follow. For values that
+// encode_track() can't make.
+std::string encoded_value(i64 value)
+{
+    auto        bits = static_cast<u64>(value < 0 ? ~(value << 1) : (value << 1));
+    std::string ret;
+    while (bits >= 0x20) {
+        ret += static_cast<char>((0x20 | (bits & 0x1F)) + 63);
+        bits >>= 5;
+    }
+    ret += static_cast<char>(bits + 63);
+    return ret;
+}
+
 void test_decode_runaway()
 {
     // Steps that add up to far beyond the globe.
     CHECK(!decode_track("~~~~~~~~~~~?").has_value());
     // A value that goes on and on.
     CHECK(!decode_track(std::string(40, '~')).has_value());
+    // After a point, a step of nearly 2^63, which would overflow the sum.
+    // Without a sanitizer, the old code rejected it too, by luck.
+    auto const first = encode_track(Track { Coordinates { .lat = 50, .lon = 0 } });
+    auto const huge = encoded_value(std::numeric_limits<i64>::max() - 1);
+    CHECK(!decode_track(first + huge + "?").has_value());
 }
 
 int main()

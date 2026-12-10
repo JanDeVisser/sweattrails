@@ -191,6 +191,12 @@ std::optional<Track> decode_track(std::string_view text)
         if (!d_lon) {
             return { };
         }
+        // No step is longer than the way round the globe: a bigger one,
+        // in a damaged file, could overflow the sum.
+        constexpr i64 LongestStep = 360 * static_cast<i64>(PolylineScale);
+        if (*d_lat < -LongestStep || *d_lat > LongestStep || *d_lon < -LongestStep || *d_lon > LongestStep) {
+            return { };
+        }
         lat += *d_lat;
         lon += *d_lon;
         if (std::abs(lat) > 90 * PolylineScale || std::abs(lon) > 180 * PolylineScale) {
