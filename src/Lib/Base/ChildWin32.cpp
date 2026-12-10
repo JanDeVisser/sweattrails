@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <thread>
+
 #include <Child.h>
 #include <Win32.h>
 
@@ -12,6 +14,8 @@ namespace ST {
 struct Child::State {
     HANDLE process { nullptr };
     HANDLE stdin_pipe { nullptr };
+    HANDLE stdout_pipe { nullptr };
+    HANDLE stderr_pipe { nullptr };
 
     State() = default;
     State(State const &) = delete;
@@ -20,11 +24,10 @@ struct Child::State {
     // So that each way out of start() closes what it opened.
     ~State()
     {
-        if (stdin_pipe != nullptr) {
-            CloseHandle(stdin_pipe);
-        }
-        if (process != nullptr) {
-            CloseHandle(process);
+        for (auto const handle : { stdin_pipe, stdout_pipe, stderr_pipe, process }) {
+            if (handle != nullptr) {
+                CloseHandle(handle);
+            }
         }
     }
 };
@@ -147,7 +150,7 @@ std::expected<Child, LibCError> Child::start(std::vector<std::string> const &com
 
     // Without redirection, the program shares the app's console, if any,
     // and inherits nothing.
-    auto const redirect = options.pipe_stdin || options.discard_stdout || options.stderr_file.has_value();
+    auto const redirect = options.pipe_stdin || options.discard_stdout || options.stderr_file.has_value() || options.pipe_output;
     StdHandles std_handles;
     if (redirect) {
         auto &[in, out, err] = std_handles.handles;
@@ -158,12 +161,18 @@ std::expected<Child, LibCError> Child::start(std::vector<std::string> const &com
         } else {
             in = std_copy(STD_INPUT_HANDLE, GENERIC_READ);
         }
-        out = options.discard_stdout
-            ? open_file(L"NUL", GENERIC_WRITE, OPEN_EXISTING)
-            : std_copy(STD_OUTPUT_HANDLE, GENERIC_WRITE);
-        err = options.stderr_file
-            ? open_file(options.stderr_file->wstring(), GENERIC_WRITE, CREATE_ALWAYS)
-            : std_copy(STD_ERROR_HANDLE, GENERIC_WRITE);
+        if (options.pipe_output) {
+            if (!CreatePipe(&state->stdout_pipe, &out, nullptr, 0) || !CreatePipe(&state->stderr_pipe, &err, nullptr, 0)) {
+                return std::unexpected(win32_error());
+            }
+        } else {
+            out = options.discard_stdout
+                ? open_file(L"NUL", GENERIC_WRITE, OPEN_EXISTING)
+                : std_copy(STD_OUTPUT_HANDLE, GENERIC_WRITE);
+            err = options.stderr_file
+                ? open_file(options.stderr_file->wstring(), GENERIC_WRITE, CREATE_ALWAYS)
+                : std_copy(STD_ERROR_HANDLE, GENERIC_WRITE);
+        }
         if (!std_handles.valid() || !std_handles.make_inheritable()) {
             return std::unexpected(win32_error());
         }
@@ -245,6 +254,46 @@ void Child::close_stdin()
         CloseHandle(m_state->stdin_pipe);
         m_state->stdin_pipe = nullptr;
     }
+}
+
+namespace {
+
+// All there is in `pipe`, until the program closes its end. A pipe whose
+// other end has closed fails with ERROR_BROKEN_PIPE.
+std::expected<std::string, LibCError> read_all(HANDLE pipe)
+{
+    std::string ret;
+    while (true) {
+        char  buffer[4096];
+        DWORD n { 0 };
+        if (!ReadFile(pipe, buffer, sizeof(buffer), &n, nullptr)) {
+            if (GetLastError() == ERROR_BROKEN_PIPE) {
+                return ret;
+            }
+            return std::unexpected(win32_error());
+        }
+        ret.append(buffer, n);
+    }
+}
+
+}
+
+// Windows can't wait for either of two anonymous pipes: stderr is read on
+// a thread of its own, so that a program that fills one while the app
+// reads the other doesn't wait forever.
+std::expected<Child::Output, LibCError> Child::read_output()
+{
+    std::expected<std::string, LibCError> err { };
+    std::thread                           err_reader { [this, &err]() { err = read_all(m_state->stderr_pipe); } };
+    auto                                  out = read_all(m_state->stdout_pipe);
+    err_reader.join();
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    if (!err) {
+        return std::unexpected(err.error());
+    }
+    return Output { .out = std::move(*out), .err = std::move(*err) };
 }
 
 std::expected<int, LibCError> Child::wait()

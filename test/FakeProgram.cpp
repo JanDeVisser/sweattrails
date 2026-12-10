@@ -8,7 +8,10 @@
  *
  *   copy <file>         copies stdin to <file>, until stdin is closed
  *   drain               reads stdin until it's closed
+ *   stdout <text>       writes <text> to stdout, as it is
  *   stderr <text>       writes <text> to stderr, as it is
+ *   bytes <n>           writes <n> bytes to stdout and to stderr, a bit
+ *                       to each in turn
  *   write <file> <text> writes <text> and a newline to <file>
  *   args <file>         writes the arguments after it to <file>, one per
  *                       line, and ends
@@ -19,6 +22,7 @@
  * Without exit, it ends with 0.
  */
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +61,7 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     // Bytes in, bytes out: no CRLF translation.
     _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
     std::vector<std::string_view> args { argv + 1, argv + argc };
@@ -68,8 +73,18 @@ int main(int argc, char **argv)
             out << std::cin.rdbuf();
         } else if (step == "drain") {
             for (char ch; std::cin.get(ch);) { }
+        } else if (step == "stdout") {
+            std::cout << next() << std::flush;
         } else if (step == "stderr") {
             std::cerr << next() << std::flush;
+        } else if (step == "bytes") {
+            auto const        count = std::stoi(std::string { next() });
+            std::string const chunk(1000, 'x');
+            for (auto written = 0; written < count; written += static_cast<int>(chunk.size())) {
+                auto const size = std::min<size_t>(chunk.size(), static_cast<size_t>(count - written));
+                std::cout.write(chunk.data(), static_cast<std::streamsize>(size)) << std::flush;
+                std::cerr.write(chunk.data(), static_cast<std::streamsize>(size)) << std::flush;
+            }
         } else if (step == "write") {
             std::ofstream out { std::string { next() }, std::ios::binary };
             out << next() << '\n';
