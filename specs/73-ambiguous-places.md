@@ -206,3 +206,12 @@ town in the explanation with and without them; README matches the spec.
 
 Tests added: `test_radius_covers_spread_cell` (fails, finding 1). The rest
 of the test run passes (96 of 97; `hotspots_test` fails on that test).
+
+How each was resolved, with Jan:
+
+1. Fixed in 80bfd43: each cell keeps the box around its starts, and the
+   radius goes to the farthest corner. `test_radius_covers_spread_cell`
+   passes.
+2. Fixed in d0eea01.
+3. Kept: Jan's store is 370 cells. If a large store makes asking slow,
+   `hotspots()` can move to the asking thread.
