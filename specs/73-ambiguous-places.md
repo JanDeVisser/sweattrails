@@ -179,4 +179,30 @@ New: `storage/Hotspots.{h,cpp}`, `test/HotspotsTest.cpp`. Changed:
 
 ## Review notes
 
-*Filled in by the Reviewer.*
+1. **Bug**, `src/App/storage/Hotspots.cpp`, `hotspot_of()` (radius): the
+   radius is the farthest *cell mean* from the centre, not the farthest
+   start, so starts at a cell's far edge can lie outside it, by up to
+   about 1 km. With 10 starts at 43.4005, -80.495 and two at 43.4401 and
+   43.4499 (one cell), the centre is 43.41, the radius 4 km, and the
+   start at 43.4499 is 4.4 km away. The spec says the radius covers the
+   starts and Claude is told "within N km". Fix: keep each cell's
+   farthest extent (or its min/max lat/lon) and add it to the distance,
+   or add one cell's diagonal (about 1.4 km) before rounding up. Test
+   `test_radius_covers_spread_cell` in `test/HotspotsTest.cpp` fails
+   until then.
+2. **Suggestion**, `test/ClaudeTest.cpp`: the comment "The question,
+   today and the sports, and nothing else." now sits above `system_of()`
+   instead of `test_request()`; move it back.
+3. **Suggestion**, `src/App/SweatTrails.cpp`: `hotspots()` runs on the UI
+   thread for each question; fine for a few hundred cells (the
+   neighbour step is O(cells²)), but a store with thousands of cells
+   (a traveller) would be slower. No change needed now.
+
+Checked and fine: `send_hotspots` reading (missing or `true` on; `false`,
+strings, numbers, `null` off, tested); multisport counted once by file;
+no position not counted; the unsigned `around` bookkeeping can't
+underflow; the prompt has the hotspots in order without counts, and the
+town in the explanation with and without them; README matches the spec.
+
+Tests added: `test_radius_covers_spread_cell` (fails, finding 1). The rest
+of the test run passes (96 of 97; `hotspots_test` fails on that test).

@@ -172,6 +172,26 @@ void test_centre_and_radius()
     CHECK(spot.radius_km <= 2 * HotspotRadius);
 }
 
+// The radius covers every start, not only the means of the cells they
+// are in: two starts at the far edges of a cell, 1 km apart, are both in.
+void test_radius_covers_spread_cell()
+{
+    ActivitySummaries summaries;
+    for (auto ix = 0; ix < 10; ++ix) {
+        summaries.push_back(started_at(Coordinates { .lat = 43.4005f, .lon = -80.495f }));
+    }
+    summaries.push_back(started_at(Coordinates { .lat = 43.4401f, .lon = -80.495f }));
+    summaries.push_back(started_at(Coordinates { .lat = 43.4499f, .lon = -80.495f }));
+    auto const spots = hotspots(summaries);
+    CHECK_EQ(spots.size(), 1uz);
+    if (spots.empty()) {
+        return;
+    }
+    for (auto const &summary : summaries) {
+        CHECK(distance_between(spots[0].centre, *summary.start_position) <= spots[0].radius_km * 1000);
+    }
+}
+
 }
 
 int main()
@@ -184,5 +204,6 @@ int main()
     test_without_position();
     test_at_most_ten();
     test_centre_and_radius();
+    test_radius_covers_spread_cell();
     return Test::test_result();
 }
