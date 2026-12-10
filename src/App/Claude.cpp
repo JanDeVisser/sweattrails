@@ -119,6 +119,28 @@ std::string api_error(HttpResponse const &response)
     return std::format("HTTP {}", response.status);
 }
 
+// What `ant` said, for a message box: its first line, cut short. A Go
+// program that panics says a lot. The whole of it goes to the log.
+constexpr size_t AntMessageLength = 200;
+
+std::string ant_message(std::string_view said)
+{
+    auto const line = strip(said.substr(0, said.find('\n')));
+    if (line != said || line.size() > AntMessageLength) {
+        warning(ST, "ant: {}", said);
+    }
+    if (line.size() <= AntMessageLength) {
+        return std::string { line };
+    }
+    // Not in the middle of a character: UTF-8's continuation bytes are
+    // 10xxxxxx.
+    auto end = AntMessageLength;
+    while (end > 0 && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80) {
+        --end;
+    }
+    return std::format("{}…", strip(line.substr(0, end)));
+}
+
 AskResult unreadable(std::string message, std::string answer)
 {
     return std::unexpected(AskError { .kind = AskError::Kind::Unreadable, .message = std::move(message), .answer = std::move(answer) });
@@ -233,8 +255,8 @@ std::expected<ClaudeAuth, AskError> claude_auth(ClaudeSettings const &settings, 
     if (!settings.api_key.empty()) {
         return ClaudeAuth { .kind = ClaudeAuth::Kind::ApiKey, .secret = settings.api_key };
     }
-    auto const not_logged_in = [](std::string message) {
-        return std::unexpected(AskError { .kind = AskError::Kind::NotLoggedIn, .message = std::move(message) });
+    auto const not_logged_in = [](std::string_view message) {
+        return std::unexpected(AskError { .kind = AskError::Kind::NotLoggedIn, .message = ant_message(message) });
     };
     auto const output = run({ settings.ant.string(), "auth", "print-credentials", "--access-token" });
     if (!output) {
@@ -246,10 +268,10 @@ std::expected<ClaudeAuth, AskError> claude_auth(ClaudeSettings const &settings, 
     }
     // Whatever it said: that it has no login, or why it can't refresh it.
     if (auto const said = strip(output->err); !said.empty()) {
-        return not_logged_in(std::string { said });
+        return not_logged_in(said);
     }
     if (output->exit_code != 0 && !token.empty()) {
-        return not_logged_in(std::string { token });
+        return not_logged_in(token);
     }
     if (output->exit_code != 0) {
         return not_logged_in(std::format("ant ended with exit code {}", output->exit_code));

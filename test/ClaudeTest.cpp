@@ -326,6 +326,12 @@ void test_auth_fails()
     // A token with an error is no token.
     CHECK_EQ(said(ProgramOutput { .exit_code = 1, .out = "tok", .err = "refresh failed" }), "refresh failed");
     CHECK(said(std::unexpected(LibCError { "ant took longer than 5s" })).contains("took longer"));
+    // A long story is cut to its first line, and that to 200 bytes, not in
+    // the middle of a character.
+    CHECK_EQ(said(ProgramOutput { .exit_code = 2, .err = "\npanic: nil map\n\ngoroutine 1 [running]:\nmain.main()\n" }), "panic: nil map");
+    auto const long_line = said(ProgramOutput { .exit_code = 2, .err = std::string(199, 'x') + "éé and on" });
+    CHECK_EQ(long_line, std::string(199, 'x') + "…");
+    CHECK_EQ(said(ProgramOutput { .exit_code = 2, .err = std::string(200, 'x') }), std::string(200, 'x'));
 }
 
 // Asking with `ant` and no token doesn't fetch.
