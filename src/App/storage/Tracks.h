@@ -22,8 +22,10 @@ namespace ST {
 
 using Track = std::vector<Coordinates>;
 
-// No point of the real track is further than this from its rough track:
-// well under a search's radius.
+// No point of the real track is further than about this from its rough
+// track: well under a search's radius. About, because it's measured on a
+// plane touching the Earth at the track's start, whose east-west scale is
+// off by a few percent a few hundred kilometres north or south of it.
 constexpr float64 TrackTolerance = 25; // m
 
 // The track simplified by its shape (Douglas-Peucker): a straight road
