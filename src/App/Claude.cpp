@@ -33,6 +33,21 @@ std::optional<std::string> anthropic_setting(JSONValue const &settings, std::str
     return std::string { strip(*value) };
 }
 
+// `"anthropic": { "send_hotspots": ... }`: on when it's missing, and
+// only `true` keeps it on.
+bool sends_hotspots(JSONValue const &settings)
+{
+    auto const section = settings.is_object() ? settings.get("anthropic") : std::nullopt;
+    if (!section || !section->is_object()) {
+        return true;
+    }
+    auto const value = section->get("send_hotspots");
+    if (!value) {
+        return true;
+    }
+    return value->is_boolean() && section->try_get<bool>("send_hotspots") == true;
+}
+
 // "Friday 4 December 2026 (2026-12-04)", which Claude works out "last week" from.
 std::string day_text(std::chrono::year_month_day const &day)
 {
@@ -50,24 +65,45 @@ std::string sports_text(std::vector<SportCondition> const &sports)
     });
 }
 
+// Where the user is active, most first, and how to use that to place a
+// name. Empty without hotspots. Only the centres and radii: not how many
+// activities each has.
+std::string hotspots_text(std::vector<Hotspot> const &hotspots)
+{
+    if (hotspots.empty()) {
+        return { };
+    }
+    auto const areas = join(hotspots, "\n", [](Hotspot const &hotspot) {
+        return std::format("- {:.2f}, {:.2f}, within {} km", hotspot.centre.lat, hotspot.centre.lon, static_cast<int>(hotspot.radius_km));
+    });
+    return std::format(
+        R"(
+
+The user is active in these areas, the most active first, as latitude, longitude and radius:
+{}
+
+A place the question names without saying where it is, such as "Union St", is the one in the first of these areas that has a place by that name. If none of them has one, it is the best known place by that name. A place the user qualifies, such as "Union St in Aberdeen", is that one, whether it is in these areas or not.)",
+        areas);
+}
+
 std::string system_prompt(SearchQuestion const &question)
 {
     return std::format(
         R"(You turn a question about the user's sports activities into a search, which an app runs over the user's activities. You don't see the activities.
 
-Today is {}. The user's activities have these sports: {}.
+Today is {}. The user's activities have these sports: {}.{}
 
 Give only the conditions the question asks for, and null or an empty list for the others. An activity matches when it meets all the conditions given.
 
 - sports: the sports the question is about. A sport without a sub_sport covers all of its sub-sports: "runs" is running, whatever the sub_sport; "trail runs" is running with sub_sport trail.
 - from, to: the first and last day, inclusive, worked out from today. "Last year" is the calendar year before this one; "the last three months" ends today.
-- near: a place's latitude and longitude, and a radius in km that fits the place: a city's is larger than a park's.
+- near: a place's latitude and longitude, and a radius in km that fits the place: a city's is larger than a park's. Name the place in the explanation with its town, such as "Union St, Kitchener", so that the user sees which one you chose.
 - distance in km, moving time in minutes, climbing (ascent) in metres. For vague words such as "long" or "hilly", choose numbers that suit the sport.
 - title_words: only words the user wants in the title, such as a name in quotes. Not words that are conditions already, such as the sport or the place.
 - explanation: one short line saying how you read the question, with the numbers, places and dates you chose, such as "Runs of 18 km or more, since 4 Sep 2026". Write it in the language of the question.
 
 If the question isn't a search for activities, give no conditions at all, and say in the explanation, in one short line, that you can only search the activities.)",
-        day_text(question.today), sports_text(question.sports));
+        day_text(question.today), sports_text(question.sports), hotspots_text(question.hotspots));
 }
 
 // The API's own message in an error response, else the status.
@@ -123,6 +159,7 @@ std::optional<ClaudeSettings> claude_settings(JSONValue const &settings, std::op
     return ClaudeSettings {
         .api_key = std::move(*key),
         .model = anthropic_setting(settings, "model").value_or(DefaultClaudeModel),
+        .send_hotspots = sends_hotspots(settings),
     };
 }
 

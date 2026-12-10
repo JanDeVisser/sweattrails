@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  *
  * Tests asking Claude for a search: the settings, the request, and
- * reading canned answers (specs/72-ask-for-activities.md).
+ * reading canned answers (specs/72-ask-for-activities.md), and sending
+ * the hotspots (specs/73-ambiguous-places.md).
  */
 
 #include <chrono>
+#include <format>
 #include <set>
 #include <string>
 
@@ -42,6 +44,24 @@ void test_settings()
     CHECK(!claude_settings(JSONValue { }, { }));
 }
 
+// Sending the hotspots is on when the setting is missing or `true`, and
+// off for anything else.
+void test_send_hotspots()
+{
+    auto const sends = [](std::string_view anthropic) {
+        auto const settings = claude_settings(parse(std::format(R"({{ "anthropic": {{ "api_key": "sk"{} }} }})", anthropic)), { });
+        return settings && settings->send_hotspots;
+    };
+    CHECK(sends(""));
+    CHECK(sends(R"(, "send_hotspots": true)"));
+    CHECK(!sends(R"(, "send_hotspots": false)"));
+    CHECK(!sends(R"(, "send_hotspots": "false")"));
+    CHECK(!sends(R"(, "send_hotspots": "no")"));
+    CHECK(!sends(R"(, "send_hotspots": 1)"));
+    CHECK(!sends(R"(, "send_hotspots": null)"));
+    CHECK(claude_settings(parse("{ }"), "sk-env")->send_hotspots);
+}
+
 SearchQuestion question()
 {
     return SearchQuestion {
@@ -52,6 +72,40 @@ SearchQuestion question()
 }
 
 // The question, today and the sports, and nothing else.
+std::string system_of(SearchQuestion const &asked)
+{
+    auto const request = search_request(ClaudeSettings { .api_key = "sk-test" }, asked);
+    return parse(request.body).try_get<std::string>("system").value_or("");
+}
+
+// The hotspots, in order, without the number of activities.
+void test_request_with_hotspots()
+{
+    auto asked = question();
+    asked.hotspots = {
+        { .centre = { .lat = 43.45f, .lon = -80.49f }, .radius_km = 6, .activities = 3127 },
+        { .centre = { .lat = 43.65f, .lon = -79.38f }, .radius_km = 9, .activities = 412 },
+    };
+    auto const system = system_of(asked);
+    auto const kitchener = system.find("- 43.45, -80.49, within 6 km");
+    auto const toronto = system.find("- 43.65, -79.38, within 9 km");
+    CHECK(kitchener != std::string::npos);
+    CHECK(toronto != std::string::npos);
+    CHECK(kitchener < toronto);
+    CHECK(system.contains("the first of these areas"));
+    CHECK(!system.contains("3127"));
+    CHECK(!system.contains("412"));
+}
+
+void test_request_without_hotspots()
+{
+    auto const system = system_of(question());
+    CHECK(!system.contains("active in these areas"));
+    CHECK(!system.contains("within 6 km"));
+    // Either way, the explanation names the place chosen, with its town.
+    CHECK(system.contains("\"Union St, Kitchener\""));
+}
+
 void test_request()
 {
     auto const request = search_request(ClaudeSettings { .api_key = "sk-test", .model = "claude-haiku-5-5" }, question());
@@ -201,7 +255,10 @@ void test_ask()
 int main()
 {
     test_settings();
+    test_send_hotspots();
     test_request();
+    test_request_with_hotspots();
+    test_request_without_hotspots();
     test_answer();
     test_answer_with_quotes();
     test_unreachable();
