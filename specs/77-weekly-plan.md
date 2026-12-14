@@ -1,6 +1,6 @@
 # Weekly plan
 
-Status: In review
+Status: Done
 
 <!--
 Status is one of:
@@ -354,5 +354,15 @@ Not tested automatically: drawing, and Claude's actual plans.
 7. **Suggestion** (`Plan.cpp`, `earliest_plan`): a range-for over `directory_iterator` can throw on `++`, against "no exceptions". Use the `error_code` overload of `increment()`.
 
 Checked and found right: the merge (days before today from the old plan, only for the old plan's own week); Left/Right bounds (earliest plan or this week, to next week); local-time week and day boundaries (`today()` and `start_day()` both use local time); the snapshot's windows (6 weeks before this one, 14 days from today-13, 90 days from today-89 as `refresh_power()` does); the search after the `Claude.cpp` refactoring (same request body, same errors, same logging, same 401 hint); the planning flag, status line, errors and the box open or closed on arrival; the box's layout and drawing agree between `resize()` and `draw()`; the README matches what is sent.
+
+How they were resolved, with Jan:
+
+1. Fixed: `PlanAnswered` carries `asked_on`, the day Claude was asked, and the merge uses it (e6b1655).
+2. Fixed: the status line says "The plan for the week of … is ready: Left and Right go to it", `plan_ready_line()` (3cf91fb).
+3. Fixed: `no_plan_lines()` takes `asking`, and the box resizes when asking starts (0306166).
+4. Fixed: the comment is back on `notif_weather_arrived` (675ba15).
+5. Fixed: one `local_today()` for the plan, the totals, the gear screen and the search (091f864).
+6. Skipped: seven rows rarely need scrolling. If it comes up, lift the box's rows into `InfoBox` and scroll there.
+7. Fixed: `earliest_plan()` increments with an error code (e6139f3).
 
 Tests added: `PlanTest` (days that aren't objects, merging on a Sunday and for another week's old plan) and `TrainingTest` (the windows' edges, on a Monday and a Sunday). They pass; the full run passes (104 of 104).
