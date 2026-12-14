@@ -41,6 +41,7 @@
 #include <storage/Garmin.h>
 #include <storage/Laps.h>
 #include <storage/Legs.h>
+#include <storage/Plan.h>
 #include <storage/Recordings.h>
 #include <storage/Storage.h>
 #include <storage/Strava.h>
@@ -49,6 +50,7 @@
 #include <storage/StravaTitles.h>
 #include <storage/StravaUpload.h>
 #include <storage/Summaries.h>
+#include <storage/Training.h>
 #include <storage/Types.h>
 #include <storage/Volume.h>
 #include <storage/Wahoo.h>
@@ -56,6 +58,7 @@
 #include <widget/ActivityInfoBox.h>
 #include <widget/ActivitySelector.h>
 #include <widget/SearchResults.h>
+#include <widget/WeekPlan.h>
 
 namespace ST {
 
@@ -1696,6 +1699,12 @@ void cmd_device_laps(pSweatTrails const &sweattrails, JSONValue const &)
     set_laps(sweattrails, *activity, std::nullopt);
 }
 
+// Today, in the computer's time zone, as the store files activities.
+std::chrono::year_month_day local_today()
+{
+    return day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr))));
+}
+
 // Opens the summaries on this year by week, on `sport`, or else on the
 // sport of the activity on display.
 void open_summaries(pSweatTrails const &sweattrails, std::optional<VolumeSport> sport)
@@ -1703,8 +1712,7 @@ void open_summaries(pSweatTrails const &sweattrails, std::optional<VolumeSport> 
     if (auto const &activity = sweattrails->activity_display->activity; !sport && activity) {
         sport = volume_sport(activity->activity.sport, activity->activity.sub_sport);
     }
-    auto const now = DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)));
-    auto const today = std::chrono::year { now.year } / std::chrono::month { static_cast<unsigned>(now.month) + 1 } / std::chrono::day { now.day_of_month };
+    auto const today = local_today();
     sweattrails->summaries_screen->thresholds = sweattrails->storage.thresholds;
     sweattrails->summaries_screen->thresholds_error = sweattrails->thresholds_error;
     sweattrails->summaries_screen->open(sport.value_or(VolumeSport::Running), today);
@@ -1778,6 +1786,7 @@ std::vector<MenuItem> menu_items(pSweatTrails const &sweattrails)
     return {
         item("Activities", "st-show-activity", !sweattrails->showing_activity()),
         item("Ask for activities", "st-ask-activities", true),
+        item("Weekly plan", "st-weekly-plan", true),
         item("Totals", "st-show-totals", !on_totals(Graph::Bars)),
         item("Year to date", "st-show-year-to-date", !on_totals(Graph::YearToDate)),
         item("Fitness", "st-show-fitness", !on_totals(Graph::Fitness)),
@@ -1798,7 +1807,7 @@ void cmd_gear_list(pSweatTrails const &sweattrails, JSONValue const &)
         return;
     }
     sweattrails->read_gear_file();
-    auto const today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr))));
+    auto const today = local_today();
     sweattrails->gear_screen->open(sweattrails->gear, gear_path(sweattrails->storage), today, sweattrails->gear_error);
     sweattrails->gear_screen->set_summaries(sweattrails->summaries);
     sweattrails->schedule<JobType::ReadGearPicks>(GearPicksRequest { .summaries = sweattrails->summaries });
@@ -2562,8 +2571,8 @@ void get_weather(pSweatTrails const &sweattrails, WeatherRequest request)
 constexpr char const AskingClaude[] = "Asking Claude…";
 
 // Claude's settings, with a key or with `ant`, or none after saying how
-// to set it up. `ant` is only looked for without a key.
-std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails)
+// to set it up for `what`. `ant` is only looked for without a key.
+std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails, std::string_view what)
 {
     auto const *variable = std::getenv(AnthropicKeyVariable);
     auto        settings = claude_settings(sweattrails->settings, variable ? std::optional<std::string_view> { variable } : std::nullopt);
@@ -2572,7 +2581,7 @@ std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails)
     }
     auto ant = find_ant();
     if (!ant) {
-        message_box(no_login_message({ }));
+        message_box(no_login_message(what, { }));
         return { };
     }
     settings.ant = std::move(*ant);
@@ -2616,7 +2625,7 @@ void show_search_results(pSweatTrails const &sweattrails, LastAsk &asked)
 // on its way, once that's answered.
 void ask_for_activities(pSweatTrails const &sweattrails, std::string const &question)
 {
-    auto const settings = claude_or_message(sweattrails);
+    auto const settings = claude_or_message(sweattrails, AskingForActivities);
     if (!settings) {
         return;
     }
@@ -2628,7 +2637,7 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
     sweattrails->set_status(AskingClaude);
     SearchQuestion asked {
         .question = question,
-        .today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)))),
+        .today = local_today(),
         .sports = summary_sports(sweattrails->summaries),
         .hotspots = settings->send_hotspots ? hotspots(sweattrails->summaries) : std::vector<Hotspot> { },
     };
@@ -2672,10 +2681,104 @@ void open_ask_prompt(pSweatTrails const &sweattrails, std::string const &questio
 // Not while a modal is open, as Ctrl+M.
 void cmd_ask_activities(pSweatTrails const &sweattrails, JSONValue const &)
 {
-    if (!sweattrails->modals.empty() || !claude_or_message(sweattrails)) {
+    if (!sweattrails->modals.empty() || !claude_or_message(sweattrails, AskingForActivities)) {
         return;
     }
     open_ask_prompt(sweattrails, sweattrails->last_ask ? sweattrails->last_ask->question : std::string { });
+}
+
+// What the status line says while Claude makes a plan.
+constexpr char const AskingForPlan[] = "Asking Claude for a plan…";
+
+// PLAN.md, as the user wrote it; none if it isn't there.
+std::optional<std::string> read_plan_md(fs::path const &path)
+{
+    auto text = read_file_by_name(path.string());
+    if (!text) {
+        return { };
+    }
+    return std::move(*text);
+}
+
+void request_plan(pSweatTrails const &sweattrails, std::chrono::year_month_day monday);
+
+// The plan's box on the week of `monday`, or, if it's open, that week in
+// it.
+std::shared_ptr<PlanBox> open_plan_box(pSweatTrails const &sweattrails, std::chrono::year_month_day monday)
+{
+    if (auto box = sweattrails->plan_box.lock(); box && box->status == ModalStatus::Active) {
+        box->show_week(monday);
+        box->resize();
+        return box;
+    }
+    auto const      plan_md = plan_md_path(sweattrails->user_config_dir);
+    std::error_code error;
+    auto const      missing = fs::exists(plan_md, error) ? std::nullopt : std::optional { plan_md };
+    auto const      ask = [](std::chrono::year_month_day week) { request_plan(SweatTrails::the(), week); };
+    auto            box = std::make_shared<PlanBox>(plans_dir(sweattrails->user_config_dir), local_today(), missing, ask);
+    box->show_week(monday);
+    box->asking = sweattrails->planning;
+    box->show();
+    sweattrails->plan_box = box;
+    return box;
+}
+
+// Asks Claude for the plan of the week of `monday`, on the plan's thread.
+// Claude gets the plan there was only for this week, whose days gone it
+// keeps: next week's is made afresh.
+void request_plan(pSweatTrails const &sweattrails, std::chrono::year_month_day monday)
+{
+    if (sweattrails->planning) {
+        sweattrails->set_status(AskingForPlan);
+        return;
+    }
+    auto const settings = claude_or_message(sweattrails, WeeklyPlanNeeds);
+    if (!settings) {
+        return;
+    }
+    auto const   day = local_today();
+    auto const  &config = sweattrails->user_config_dir;
+    PlanQuestion question {
+        .today = day,
+        .monday = monday,
+        .plan_md = read_plan_md(plan_md_path(config)),
+        .snapshot = training_snapshot(sweattrails->summaries, sweattrails->storage.thresholds, day),
+        .old_plan = (monday == monday_of(day)) ? read_plan(plans_dir(config), monday) : std::nullopt,
+    };
+    sweattrails->planning = true;
+    sweattrails->set_status(AskingForPlan);
+    if (auto const box = sweattrails->plan_box.lock(); box) {
+        box->asking = true;
+        // It says less while asking.
+        if (box->status == ModalStatus::Active) {
+            box->resize();
+        }
+    }
+    sweattrails->plan_thread = std::jthread {
+        [settings = *settings, question = std::move(question)](std::stop_token const &stop) {
+            auto result = ask_for_plan(stoppable_fetch(stop), run_ant, settings, question);
+            // The app is quitting, and may be gone already.
+            if (stop.stop_requested()) {
+                return;
+            }
+            SweatTrails::the()->notify<NotificationType::PlanAnswered>(PlanAnswered { .monday = question.monday, .asked_on = question.today, .old_plan = question.old_plan, .result = std::move(result) });
+        }
+    };
+}
+
+// Ctrl+P: this week's plan, from its file, or else from Claude
+// (specs/77-weekly-plan.md). Not while a modal is open, as Ctrl+F.
+void cmd_weekly_plan(pSweatTrails const &sweattrails, JSONValue const &)
+{
+    if (!sweattrails->modals.empty()) {
+        return;
+    }
+    auto const monday = monday_of(local_today());
+    if (sweattrails->planning || read_plan(plans_dir(sweattrails->user_config_dir), monday)) {
+        open_plan_box(sweattrails, monday);
+        return;
+    }
+    request_plan(sweattrails, monday);
 }
 
 // Cmd+Shift+I: the weather at the start and the end of the activity on
@@ -3196,7 +3299,7 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
             return;
         }
         if (error.kind == AskError::Kind::NotLoggedIn) {
-            message_box(no_login_message(error.message));
+            message_box(no_login_message(AskingForActivities, error.message));
             return;
         }
         // Closing it opens the prompt again, to try again.
@@ -3350,6 +3453,52 @@ void SweatTrails::notif_uploaded_to_strava(Notification::Payload const &data)
         return;
     }
     message_box(report.text);
+}
+
+// Claude's plan: saved, and shown in the plan's box, which opens if it
+// was closed. Or why there's none.
+void SweatTrails::notif_plan_answered(Notification::Payload const &data)
+{
+    auto const &answered = std::get<PlanAnswered>(data);
+    auto const  the = SweatTrails::the();
+    the->planning = false;
+    if (the->status->message == AskingForPlan) {
+        the->set_status("");
+    }
+    auto box = the->plan_box.lock();
+    if (box) {
+        box->asking = false;
+    }
+    if (!answered.result) {
+        auto const &error = answered.result.error();
+        switch (error.kind) {
+        case AskError::Kind::Unreadable:
+            message_box("Claude's plan couldn't be read");
+            break;
+        case AskError::Kind::NotLoggedIn:
+            message_box(no_login_message(WeeklyPlanNeeds, error.message));
+            break;
+        case AskError::Kind::Unreachable:
+            message_box(std::format("Claude couldn't be reached: {}", error.message));
+            break;
+        }
+        if (box && box->status == ModalStatus::Active) {
+            box->resize();
+        }
+        return;
+    }
+    // The days gone when Claude was asked, which planned from then on: an
+    // answer after midnight would otherwise lose a day.
+    auto const plan = merge_plan(answered.old_plan, *answered.result, answered.asked_on);
+    if (auto const written = write_plan(plans_dir(the->user_config_dir), plan); !written) {
+        message_box(std::format("The plan couldn't be saved: {}", written.error().to_string()));
+    }
+    if (!box || box->status != ModalStatus::Active) {
+        box = open_plan_box(the, plan.monday);
+    } else if (box->monday != plan.monday) {
+        the->set_status(plan_ready_line(plan.monday));
+    }
+    box->plan_arrived(plan);
 }
 
 // Keeps the weather in the sidecar, whether the box is still open or not,
@@ -3657,6 +3806,9 @@ void SweatTrails::initialize()
     bus.add_task<SweatTrails>("st-ask-activities", self(), cmd_ask_activities)
         .titled("Ask for activities")
         .bind(KeyCombo { KEY_F, KModControl });
+    bus.add_task<SweatTrails>("st-weekly-plan", self(), cmd_weekly_plan)
+        .titled("Weekly plan")
+        .bind(KeyCombo { KEY_P, KModControl });
     bus.add_task<SweatTrails>("st-download", self(), cmd_download)
         .titled("Download new activities")
         .bind(KeyCombo { KEY_G, KModControl });

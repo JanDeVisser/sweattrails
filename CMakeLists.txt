@@ -189,6 +189,7 @@ add_library(
         src/Lib/Base/FileIO.cpp
         src/Lib/Base/JSON.h
         src/Lib/Base/JSON.cpp
+        src/Lib/Base/JSONSchema.cpp
         src/Lib/Base/Logging.cpp
         src/Lib/Base/Child.h
         src/Lib/Base/Socket.h
@@ -283,6 +284,10 @@ add_executable(
         src/App/DataDir.cpp
         src/App/Desktop.cpp
         src/App/Claude.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Training.cpp
+        src/App/WeeklyPlan.cpp
+        src/App/widget/WeekPlan.cpp
         src/App/Http.cpp
         src/App/OAuth.cpp
         src/App/Map.h
@@ -482,6 +487,7 @@ sweattrails_test(key_binding_test test/KeyBindingTest.cpp)
 sweattrails_test(zip_test test/ZipTest.cpp)
 sweattrails_test(csv_test test/CSVTest.cpp)
 sweattrails_test(json_test test/JSONTest.cpp)
+sweattrails_test(json_schema_test test/JSONSchemaTest.cpp)
 sweattrails_test(cursor_test test/CursorTest.cpp)
 sweattrails_test(string_util_test test/StringUtilTest.cpp)
 sweattrails_test(utf8_test test/Utf8Test.cpp)
@@ -1092,6 +1098,36 @@ sweattrails_test(
 target_include_directories(tracks_test PRIVATE src/App)
 
 sweattrails_test(
+        plan_test
+        test/PlanTest.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Volume.cpp
+)
+target_include_directories(plan_test PRIVATE src/App)
+
+sweattrails_test(
+        week_plan_test
+        test/WeekPlanTest.cpp
+        src/App/widget/WeekPlan.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Volume.cpp
+        src/App/DataDir.cpp
+)
+target_include_directories(week_plan_test PRIVATE src/App)
+
+sweattrails_test(
+        training_test
+        test/TrainingTest.cpp
+        src/App/storage/Training.cpp
+        src/App/storage/Fitness.cpp
+        src/App/storage/Thresholds.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/storage/Volume.cpp
+)
+target_include_directories(training_test PRIVATE src/App)
+
+sweattrails_test(
         claude_test
         test/ClaudeTest.cpp
         src/App/Claude.cpp
@@ -1118,6 +1154,39 @@ sweattrails_test(
 )
 target_include_directories(claude_test PRIVATE src/App)
 target_link_libraries(claude_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        weekly_plan_test
+        test/WeeklyPlanTest.cpp
+        src/App/WeeklyPlan.cpp
+        src/App/Claude.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Training.cpp
+        src/App/storage/Fitness.cpp
+        src/App/storage/Thresholds.cpp
+        src/App/storage/Hotspots.cpp
+        src/App/storage/Search.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Summaries.cpp
+        src/App/storage/Tracks.cpp
+        src/App/storage/Weather.cpp
+        src/App/Http.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/storage/Volume.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(weekly_plan_test PRIVATE src/App)
+target_link_libraries(weekly_plan_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
         summaries_screen_test

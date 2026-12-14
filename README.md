@@ -362,6 +362,53 @@ or in the environment variable `ANTHROPIC_API_KEY`, which wins. With a
 key, `ant` isn't used. The model is Claude Haiku, which is fast and cheap; `"anthropic": { "model":
 "..." }` picks another.
 
+## Weekly plan
+
+Ctrl+P (or "Weekly plan" in the ☰ menu) shows a training plan for this
+week, Monday to Sunday, a line a day, with Claude's notes on the week
+under the days. The first time in a week, Claude, Anthropic's model,
+makes the plan: the status line says "Asking Claude for a plan…", the
+app keeps working, and the plan shows when it's there, in a minute or
+so. After that, Ctrl+P shows the plan Claude made, without asking again.
+
+In the plan, Left and Right go to other weeks: back to the first plan
+you had, forward to next week, which is the one to ask for on a Sunday
+evening. R asks Claude again for this week or next, after an injury say,
+or a change to `PLAN.md`. For this week, the days gone keep their plan,
+and Claude plans from today on, knowing what the old plan was and what
+you did. Escape closes it.
+
+Tell Claude what to plan for in `PLAN.md`, in SweatTrails' config folder
+(next to `settings.json`: `~/Library/Application Support/sweattrails`
+on macOS, `~/.config/sweattrails` on Linux). It's free text: your races
+and their dates, injuries, how many hours you have, which days you swim
+or ride with the club, how you like your week set up. Without it, Claude
+still makes a plan from your recent training, and the plan's box says
+where to put the file.
+
+Each week's plan is kept in the config folder's `plans` folder, as
+`plans/2026-12-14.json`, the Monday's date. The backups take them, with
+the rest of the config folder.
+
+Unlike the search, a plan sends your training to Anthropic, as that's
+what a plan is made from. Claude gets:
+
+- today's date and the week's;
+- `PLAN.md`, as you wrote it;
+- your FTP and lactate threshold heart rates from the settings; CTL,
+  ATL, TSB and the ramp rate as of today; and CP and W', and critical
+  pace and D', over the last 90 days, each only if SweatTrails has it;
+- for each of the 6 weeks before this one, per sport: the number of
+  activities, distance, moving time and TSS;
+- each activity of the last 14 days: its date, sport, title, distance,
+  moving time, average pace or speed, NP, TSS and climbing;
+- when asking again for this week, the plan it had.
+
+Not the routes, places, heart rate or power data, or anything older.
+The plan uses the same login as the search, and its own model, Claude
+Sonnet, as it takes more thought; `"anthropic": { "plan_model": "..." }`
+picks another.
+
 ## Filling a gap
 
 If you stopped your watch, at a traffic light say, and forgot to start

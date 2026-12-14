@@ -18,6 +18,7 @@
 
 #include <Format.h>
 #include <JSON.h>
+#include <WeeklyPlan.h>
 
 #include <App.h>
 #include <CommandPalette.h>
@@ -44,6 +45,7 @@
 #include <widget/Gear.h>
 #include <widget/Summaries.h>
 #include <widget/Weather.h>
+#include <widget/WeekPlan.h>
 
 namespace ST {
 
@@ -355,6 +357,16 @@ struct LastAsk {
     std::optional<ActivityTracks> tracks { };
 };
 
+// Sent by the thread that asks Claude for a weekly plan: the week, the
+// day Claude was asked and the plan the week had then, and Claude's plan,
+// or why there's none (specs/77-weekly-plan.md).
+struct PlanAnswered {
+    std::chrono::year_month_day monday { };
+    std::chrono::year_month_day asked_on { };
+    std::optional<WeekPlan>     old_plan { };
+    PlanResult                  result { };
+};
+
 // Sent by the ReadGearPicks job: the gear picked in the sidecars.
 struct GearPicksRead {
     GearPicks picks { };
@@ -406,7 +418,8 @@ struct StoreChecked {
     S(GearPicksRead, GearPicksRead)                 \
     S(BackingUp, BackingUp)                         \
     S(BackupDone, BackupDone)                       \
-    S(ClaudeAnswered, ClaudeAnswered)
+    S(ClaudeAnswered, ClaudeAnswered)               \
+    S(PlanAnswered, PlanAnswered)
 
 enum class NotificationType {
     NOTIFICATIONTYPE(ENUMVALUE2)
@@ -506,6 +519,7 @@ struct SweatTrails : public Main<Job, Notification> {
     static void notif_backing_up(Notification::Payload const &data);
     static void notif_backup_done(Notification::Payload const &data);
     static void notif_claude_answered(Notification::Payload const &data);
+    static void notif_plan_answered(Notification::Payload const &data);
 
     template<NotificationType Type>
     static Notification make_notification(auto data)
@@ -540,6 +554,7 @@ struct SweatTrails : public Main<Job, Notification> {
                 notif_backing_up,
                 notif_backup_done,
                 notif_claude_answered,
+                notif_plan_answered,
             });
     }
 
@@ -585,6 +600,12 @@ struct SweatTrails : public Main<Job, Notification> {
     bool                       asking { false };
     std::optional<std::string> ask_next { };
     std::optional<LastAsk>     last_ask { };
+    // Asks Claude for a weekly plan, on a thread of its own: a plan takes
+    // a minute, and the search shouldn't wait for it. One at a time. The
+    // plan's box, while it's open. Only used on the UI thread.
+    std::jthread           plan_thread { };
+    bool                   planning { false };
+    std::weak_ptr<PlanBox> plan_box { };
     // The overlay's render to video, while it runs. Only used on the UI
     // thread, where it draws.
     std::unique_ptr<OverlayRender> overlay_render { nullptr };

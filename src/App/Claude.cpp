@@ -142,11 +142,6 @@ std::string ant_message(std::string_view said)
     return std::format("{}…", strip(line.substr(0, end)));
 }
 
-AskResult unreadable(std::string message, std::string answer)
-{
-    return std::unexpected(AskError { .kind = AskError::Kind::Unreadable, .message = std::move(message), .answer = std::move(answer) });
-}
-
 // The text of the answer's text block: with thinking, there are
 // thinking blocks before it.
 std::optional<std::string> answer_text(JSONValue const &json)
@@ -179,30 +174,30 @@ ClaudeSettings claude_settings(JSONValue const &settings, std::optional<std::str
     return ClaudeSettings {
         .api_key = std::move(key),
         .model = anthropic_setting(settings, "model").value_or(DefaultClaudeModel),
+        .plan_model = anthropic_setting(settings, "plan_model").value_or(DefaultPlanModel),
         .send_hotspots = sends_hotspots(settings),
     };
 }
 
-HttpRequest search_request(ClaudeSettings const &settings, ClaudeAuth const &auth, SearchQuestion const &question)
+HttpRequest claude_request(ClaudeAuth const &auth, ClaudeCall const &call)
 {
     auto format = JSONValue::object();
     format.set("type", JSONValue { "json_schema" });
-    format.set("schema", search_schema(question.sports));
+    format.set("schema", call.schema);
     auto output_config = JSONValue::object();
     output_config.set("format", format);
-    // A small task: little thinking, and a quick answer.
-    output_config.set("effort", JSONValue { "low" });
+    output_config.set("effort", JSONValue { call.effort });
 
     auto message = JSONValue::object();
     message.set("role", JSONValue { "user" });
-    message.set("content", JSONValue { question.question });
+    message.set("content", JSONValue { call.message });
     auto messages = JSONValue::array();
     messages.append(message);
 
     auto body = JSONValue::object();
-    body.set("model", JSONValue { settings.model });
-    body.set("max_tokens", JSONValue { 4096 });
-    body.set("system", JSONValue { system_prompt(question) });
+    body.set("model", JSONValue { call.model });
+    body.set("max_tokens", JSONValue { call.max_tokens });
+    body.set("system", JSONValue { call.system });
     body.set("messages", messages);
     body.set("output_config", output_config);
     return HttpRequest {
@@ -216,12 +211,36 @@ HttpRequest search_request(ClaudeSettings const &settings, ClaudeAuth const &aut
             std::format("anthropic-version: {}", ApiVersion),
         },
         .body = body.serialize(),
-        .timeout = ClaudeTimeout,
+        .timeout = call.timeout,
     };
 }
 
-AskResult parse_search_answer(std::expected<HttpResponse, LibCError> const &response)
+namespace {
+
+// A small task: little thinking, and a quick answer.
+ClaudeCall search_call(ClaudeSettings const &settings, SearchQuestion const &question)
 {
+    return ClaudeCall {
+        .model = settings.model,
+        .system = system_prompt(question),
+        .message = question.question,
+        .schema = search_schema(question.sports),
+        .effort = "low",
+    };
+}
+
+}
+
+HttpRequest search_request(ClaudeSettings const &settings, ClaudeAuth const &auth, SearchQuestion const &question)
+{
+    return claude_request(auth, search_call(settings, question));
+}
+
+std::expected<ClaudeAnswer, AskError> claude_answer(std::expected<HttpResponse, LibCError> const &response)
+{
+    auto const unreadable = [](std::string message, std::string answer) {
+        return std::unexpected(unreadable_answer(std::move(message), std::move(answer)));
+    };
     if (!response) {
         return std::unexpected(AskError { .message = response.error().to_string() });
     }
@@ -236,19 +255,26 @@ AskResult parse_search_answer(std::expected<HttpResponse, LibCError> const &resp
     if (auto const stop = json->try_get<std::string>("stop_reason"); stop != "end_turn") {
         return unreadable(std::format("It stopped for `{}`", stop.value_or("?")), response->body);
     }
-    auto const text = answer_text(*json);
+    auto text = answer_text(*json);
     if (!text) {
         return unreadable("There's no text in the answer", response->body);
     }
-    auto const answer = JSONValue::deserialize(*text);
+    auto answer = JSONValue::deserialize(*text);
     if (!answer) {
         return unreadable("The answer isn't JSON", *text);
     }
-    auto search = decode_search(*answer);
-    if (!search) {
-        return unreadable(search.error().to_string(), *text);
-    }
-    return std::move(*search);
+    return ClaudeAnswer { .text = std::move(*text), .json = std::move(*answer) };
+}
+
+AskError unreadable_answer(std::string message, std::string answer)
+{
+    warning(ST, "Claude's answer couldn't be read: {}: {}", message, answer);
+    return AskError { .kind = AskError::Kind::Unreadable, .message = std::move(message), .answer = std::move(answer) };
+}
+
+AskResult parse_search_answer(std::expected<HttpResponse, LibCError> const &response)
+{
+    return decode_answer<ActivitySearch>(claude_answer(response), decode_search);
 }
 
 std::expected<ClaudeAuth, AskError> claude_auth(ClaudeSettings const &settings, ProgramRunner const &run)
@@ -280,31 +306,33 @@ std::expected<ClaudeAuth, AskError> claude_auth(ClaudeSettings const &settings, 
     return not_logged_in("ant gave no token");
 }
 
-AskResult ask_claude(HttpFetch const &fetch, ProgramRunner const &run, ClaudeSettings const &settings, SearchQuestion const &question)
+std::expected<ClaudeAnswer, AskError> ask_claude_json(HttpFetch const &fetch, ProgramRunner const &run, ClaudeSettings const &settings, ClaudeCall const &call)
 {
     auto const auth = claude_auth(settings, run);
     if (!auth) {
         return std::unexpected(auth.error());
     }
-    auto const response = fetch(search_request(settings, *auth, question));
-    auto       ret = parse_search_answer(response);
+    auto const response = fetch(claude_request(*auth, call));
+    auto       ret = claude_answer(response);
     // A login that's gone, or that the API no longer takes: a new one may do.
     if (!ret && auth->kind == ClaudeAuth::Kind::Token && response && response->status == 401) {
         ret.error().message += ". Log in again with `ant auth login`.";
     }
-    if (!ret && ret.error().kind == AskError::Kind::Unreadable) {
-        warning(ST, "Claude's answer couldn't be read: {}: {}", ret.error().message, ret.error().answer);
-    }
     return ret;
 }
 
-std::string no_login_message(std::optional<std::string_view> ant_said)
+AskResult ask_claude(HttpFetch const &fetch, ProgramRunner const &run, ClaudeSettings const &settings, SearchQuestion const &question)
+{
+    return decode_answer<ActivitySearch>(ask_claude_json(fetch, run, settings, search_call(settings, question)), decode_search);
+}
+
+std::string no_login_message(std::string_view what, std::optional<std::string_view> ant_said)
 {
     constexpr char const KeyText[] = "put an API key in the settings, as \"anthropic\": { \"api_key\": \"...\" }, "
                                      "or in the environment variable ANTHROPIC_API_KEY. The README says how.";
 #ifdef _WIN32
     (void) ant_said;
-    return std::format("Asking for activities needs an Anthropic API key: {}", KeyText);
+    return std::format("{} needs an Anthropic API key: {}", what, KeyText);
 #else
     if (ant_said) {
         // It goes in a sentence of ours.
@@ -312,13 +340,13 @@ std::string no_login_message(std::optional<std::string_view> ant_said)
         while (said.ends_with('.')) {
             said.remove_suffix(1);
         }
-        return std::format("Asking for activities needs a login to Anthropic, and `ant` couldn't give one: {}. "
+        return std::format("{} needs a login to Anthropic, and `ant` couldn't give one: {}. "
                            "Log in with `ant auth login`, or {}",
-            said, KeyText);
+            what, said, KeyText);
     }
-    return std::format("Asking for activities needs a login to Anthropic. Install Anthropic's command line tool, ant "
+    return std::format("{} needs a login to Anthropic. Install Anthropic's command line tool, ant "
                        "(brew install anthropics/tap/ant), and log in once with `ant auth login`. Or {}",
-        KeyText);
+        what, KeyText);
 #endif
 }
 

@@ -47,6 +47,17 @@ void test_settings()
     CHECK(claude_settings(JSONValue { }, { }) == (ClaudeSettings { }));
 }
 
+// The plan has a model of its own, which the search's setting doesn't
+// change (specs/77-weekly-plan.md).
+void test_plan_model()
+{
+    CHECK_EQ(claude_settings(parse("{ }"), "sk").plan_model, "claude-sonnet-5-5");
+    CHECK_EQ(claude_settings(parse(R"({ "anthropic": { "model": "claude-opus-5-5" } })"), "sk").plan_model, "claude-sonnet-5-5");
+    auto const settings = claude_settings(parse(R"({ "anthropic": { "plan_model": " claude-opus-5-5 " } })"), "sk");
+    CHECK_EQ(settings.plan_model, "claude-opus-5-5");
+    CHECK_EQ(settings.model, "claude-haiku-5-5");
+}
+
 // Sending the hotspots is on when the setting is missing or `true`, and
 // off for anything else.
 void test_send_hotspots()
@@ -164,6 +175,30 @@ void test_request()
         auto const schema = format ? format->get("schema") : std::nullopt;
         CHECK(schema && schema->serialize() == search_schema(question().sports).serialize());
     }
+}
+
+// A request carries what its call says.
+void test_claude_request()
+{
+    auto const request = claude_request(KeyAuth,
+        ClaudeCall {
+            .model = "claude-sonnet-5-5",
+            .system = "Plan a week",
+            .message = "This week",
+            .schema = parse(R"({ "type": "object" })"),
+            .effort = "medium",
+            .max_tokens = 16000,
+            .timeout = 120,
+        });
+    CHECK_EQ(request.timeout, 120L);
+    auto const body = parse(request.body);
+    CHECK(body.try_get<std::string>("model") == "claude-sonnet-5-5");
+    CHECK(body.try_get<std::string>("system") == "Plan a week");
+    CHECK(body.try_get<int>("max_tokens") == 16000);
+    auto const output_config = body.get("output_config");
+    CHECK(output_config && output_config->try_get<std::string>("effort") == "medium");
+    auto const messages = body.get("messages");
+    CHECK(messages && messages->size() == 1 && (*messages)[0].try_get<std::string>("content") == "This week");
 }
 
 // The API's answer, with `text` as its text block, after a thinking
@@ -394,8 +429,8 @@ void test_refused()
 
 void test_no_login_message()
 {
-    auto const none = no_login_message({ });
-    auto const said = no_login_message("Error: not logged in.");
+    auto const none = no_login_message(AskingForActivities, { });
+    auto const said = no_login_message(AskingForActivities, "Error: not logged in.");
     CHECK(none.contains("ANTHROPIC_API_KEY"));
     CHECK(said.contains("ANTHROPIC_API_KEY"));
 #ifdef _WIN32
@@ -406,6 +441,8 @@ void test_no_login_message()
     CHECK(none.contains("`ant auth login`"));
     CHECK(said.contains("couldn't give one: Error: not logged in. Log in with `ant auth login`"));
 #endif
+    CHECK(none.starts_with("Asking for activities needs"));
+    CHECK(no_login_message("A weekly plan", { }).starts_with("A weekly plan needs"));
 }
 
 }
@@ -413,8 +450,10 @@ void test_no_login_message()
 int main()
 {
     test_settings();
+    test_plan_model();
     test_send_hotspots();
     test_request();
+    test_claude_request();
     test_request_with_hotspots();
     test_request_without_hotspots();
     test_answer();
