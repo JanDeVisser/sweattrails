@@ -287,6 +287,7 @@ add_executable(
         src/App/storage/Plan.cpp
         src/App/storage/Training.cpp
         src/App/WeeklyPlan.cpp
+        src/App/widget/WeekPlan.cpp
         src/App/Http.cpp
         src/App/OAuth.cpp
         src/App/Map.h
@@ -1103,6 +1104,16 @@ sweattrails_test(
         src/App/storage/Volume.cpp
 )
 target_include_directories(plan_test PRIVATE src/App)
+
+sweattrails_test(
+        week_plan_test
+        test/WeekPlanTest.cpp
+        src/App/widget/WeekPlan.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Volume.cpp
+        src/App/DataDir.cpp
+)
+target_include_directories(week_plan_test PRIVATE src/App)
 
 sweattrails_test(
         training_test
