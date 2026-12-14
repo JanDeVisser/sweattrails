@@ -200,11 +200,14 @@ std::optional<chrono::year_month_day> earliest_plan(fs::path const &dir)
 {
     std::optional<chrono::year_month_day> ret;
     std::error_code                       error;
-    for (auto const &entry : fs::directory_iterator { dir, error }) {
-        if (entry.path().extension() != ".json") {
+    // Not a range-for: its ++ throws on an error, as a file going while
+    // it's read; increment() with an error code doesn't.
+    for (fs::directory_iterator it { dir, error }; !error && it != fs::directory_iterator { }; it.increment(error)) {
+        auto const &path = it->path();
+        if (path.extension() != ".json") {
             continue;
         }
-        auto const day = parse_day(entry.path().stem().string());
+        auto const day = parse_day(path.stem().string());
         if (!day || monday_of(*day) != *day) {
             continue;
         }
