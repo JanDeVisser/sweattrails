@@ -345,4 +345,14 @@ Not tested automatically: drawing, and Claude's actual plans.
 
 ## Review notes
 
-*Filled in by the Reviewer.*
+1. **Suggestion** (`SweatTrails.cpp`, `notif_plan_answered`): `merge_plan()` is given `today()` at the time the answer arrives, not the day Claude was asked. A plan asked on a Sunday for this week and answered after midnight merges against Monday's date, and the old plan was read when asked. Put `today` in `PlanAnswered` (or `PlanQuestion`) and use that.
+2. **Suggestion** (`SweatTrails.cpp`, `notif_plan_answered`): if the box is open on another week when the answer arrives, `plan_arrived()` saves it silently and nothing shows it. Fine for the spec, but the status line could say "Plan for the week of ... is ready".
+3. **Suggestion** (`WeekPlan.cpp`, `no_plan_lines`): while asking, a week without a plan still says "R asks Claude for one". Leave the line out when `asking`, as the hint already does for R.
+4. **Suggestion** (`SweatTrails.cpp`, before `notif_plan_answered`): the new function was put between the comment of `notif_weather_arrived` ("Keeps the weather in the sidecar...") and that function, so the weather comment now sits on the plan's. Move it back.
+5. **Suggestion** (`SweatTrails.cpp`): `today()` is a fourth copy of `day_of(DateTime::from_timestamp(...))` (lines 1709, 1805, 2635); the others could use it.
+6. **Suggestion** (`WeekPlan.cpp`, `resize()`): a box taller than the screen is cut off (`min(height, screen.height)`) with no scrolling, so a long plan on a small window loses the notes and the hint (and Esc is then undiscoverable). Rare; note for later.
+7. **Suggestion** (`Plan.cpp`, `earliest_plan`): a range-for over `directory_iterator` can throw on `++`, against "no exceptions". Use the `error_code` overload of `increment()`.
+
+Checked and found right: the merge (days before today from the old plan, only for the old plan's own week); Left/Right bounds (earliest plan or this week, to next week); local-time week and day boundaries (`today()` and `start_day()` both use local time); the snapshot's windows (6 weeks before this one, 14 days from today-13, 90 days from today-89 as `refresh_power()` does); the search after the `Claude.cpp` refactoring (same request body, same errors, same logging, same 401 hint); the planning flag, status line, errors and the box open or closed on arrival; the box's layout and drawing agree between `resize()` and `draw()`; the README matches what is sent.
+
+Tests added: `PlanTest` (days that aren't objects, merging on a Sunday and for another week's old plan) and `TrainingTest` (the windows' edges, on a Monday and a Sunday). They pass; the full run passes (104 of 104).
