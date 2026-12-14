@@ -1,6 +1,6 @@
 # Weekly plan
 
-Status: In progress, on branch feature/77-weekly-plan
+Status: In review
 
 <!--
 Status is one of:
@@ -206,9 +206,11 @@ Everything but the modal's drawing and the thread is plain functions.
   `search_request()` and `parse_search_answer()` are rebuilt on:
   - `ClaudeCall { model, system, message, schema, effort, max_tokens,
     timeout }` and `claude_request(ClaudeAuth, ClaudeCall)`.
-  - `claude_answer(response) -> expected<JSONValue, AskError>`: the
-    status, `stop_reason`, the text block, parsed as JSON. What's in it
-    is left to the caller.
+  - `claude_answer(response) -> expected<ClaudeAnswer, AskError>`: the
+    status, `stop_reason`, the text block, as written and parsed as
+    JSON. What's in it is left to the caller: `decode_answer<T>()` turns
+    it into a T, and a JSON it can't decode into an Unreadable error
+    with Claude's text, for the log.
   - `ClaudeSettings::plan_model`, default `DefaultPlanModel` =
     `claude-sonnet-5-5`, from `"anthropic": { "plan_model" }`.
   - `no_login_message(what, ant_said)`: "Asking for activities needs…"
@@ -300,7 +302,8 @@ rows with an icon, that's when to lift it into `InfoBox`.
 ### The app
 
 - `st-weekly-plan` on Ctrl+P, in the palette and the ☰ menu, not under
-  a modal.
+  a modal: `cmd_weekly_plan()` opens the box on this week if it has a
+  plan, or a plan is on its way, and else `request_plan()` asks.
 - A thread of its own, as the search's: `plan_thread`, `planning`, and a
   `PlanAnswered { monday, old_plan, result }` notification. One plan at
   a time: R or Ctrl+P while one is on its way only says so on the status
