@@ -117,6 +117,31 @@ void test_not_a_plan()
     }
 }
 
+// Days that aren't objects are no plan, and don't crash.
+void test_days_that_are_not_objects()
+{
+    CHECK(!decode_plan(parse(R"({ "days": [ 1, 2, 3, 4, 5, 6, 7 ] })"), Monday));
+    CHECK(!decode_plan(parse(R"({ "days": [ "a", "b", "c", "d", "e", "f", "g" ] })"), Monday));
+    CHECK(!decode_plan(parse(R"({ "days": [ null, null, null, null, null, null, null ] })"), Monday));
+    CHECK(!decode_plan(parse(R"({ "days": "none" })"), Monday));
+    CHECK(!decode_plan(parse(R"({ "days": [ { "plan": 5 }, {}, {}, {}, {}, {}, {} ] })"), Monday));
+}
+
+// Asked again on the Monday and on the Sunday: the days gone are those
+// before today, so the Sunday keeps six days of the old plan.
+void test_merge_edges()
+{
+    auto const sunday = year_month_day { year { 2026 }, December, day { 20 } };
+    auto const merged = merge_plan(plan("Old"), plan("New"), sunday);
+    CHECK_EQ(merged.days[5].plan, "Old 5");
+    CHECK_EQ(merged.days[6].plan, "New 6");
+    CHECK_EQ(merged.notes, "New notes");
+    // A plan for another week isn't merged, whatever the day.
+    auto other = plan("Old");
+    other.monday = year_month_day { year { 2026 }, December, day { 7 } };
+    CHECK(merge_plan(other, plan("New"), sunday) == plan("New"));
+}
+
 void test_encode_round_trip()
 {
     auto const original = plan("Hard");
@@ -195,6 +220,8 @@ int main()
     test_decode();
     test_dates_are_the_weeks();
     test_not_a_plan();
+    test_days_that_are_not_objects();
+    test_merge_edges();
     test_encode_round_trip();
     test_schema();
     test_merge_this_week();
