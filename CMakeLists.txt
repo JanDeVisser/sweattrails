@@ -285,6 +285,7 @@ add_executable(
         src/App/Desktop.cpp
         src/App/Claude.cpp
         src/App/storage/Plan.cpp
+        src/App/storage/Training.cpp
         src/App/Http.cpp
         src/App/OAuth.cpp
         src/App/Map.h
@@ -1101,6 +1102,18 @@ sweattrails_test(
         src/App/storage/Volume.cpp
 )
 target_include_directories(plan_test PRIVATE src/App)
+
+sweattrails_test(
+        training_test
+        test/TrainingTest.cpp
+        src/App/storage/Training.cpp
+        src/App/storage/Fitness.cpp
+        src/App/storage/Thresholds.cpp
+        src/App/storage/PowerCurve.cpp
+        src/App/storage/PaceCurve.cpp
+        src/App/storage/Volume.cpp
+)
+target_include_directories(training_test PRIVATE src/App)
 
 sweattrails_test(
         claude_test
