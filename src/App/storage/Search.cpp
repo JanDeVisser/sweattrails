@@ -10,6 +10,7 @@
 #include <ranges>
 #include <set>
 
+#include <JSONSchema.h>
 #include <StringUtil.h>
 
 #include <storage/Search.h>
@@ -191,61 +192,10 @@ std::expected<std::vector<std::string>, LibCError> decode_words(JSONValue const 
     return ret;
 }
 
-JSONValue string_schema()
+// A number, or null for a condition the question doesn't ask for.
+JSONValue nullable_number(std::string_view description)
 {
-    auto ret = JSONValue::object();
-    ret.set("type", JSONValue { "string" });
-    return ret;
-}
-
-// `schema`, or null.
-JSONValue nullable(JSONValue const &schema)
-{
-    auto null = JSONValue::object();
-    null.set("type", JSONValue { "null" });
-    auto any_of = JSONValue::array();
-    any_of.append(schema);
-    any_of.append(null);
-    auto ret = JSONValue::object();
-    ret.set("anyOf", any_of);
-    return ret;
-}
-
-JSONValue number_schema(std::string_view description)
-{
-    auto ret = JSONValue::object();
-    ret.set("type", JSONValue { "number" });
-    ret.set("description", JSONValue { std::string { description } });
-    return nullable(ret);
-}
-
-JSONValue enum_schema(std::set<std::string> const &names)
-{
-    auto values = JSONValue::array();
-    for (auto const &name : names) {
-        values.append(JSONValue { name });
-    }
-    auto ret = string_schema();
-    ret.set("enum", values);
-    return ret;
-}
-
-// An object of `properties`, all of them required, as structured output
-// wants it.
-JSONValue object_schema(std::vector<std::pair<std::string, JSONValue>> const &properties)
-{
-    auto members = JSONValue::object();
-    auto required = JSONValue::array();
-    for (auto const &[name, schema] : properties) {
-        members.set(name, schema);
-        required.append(JSONValue { name });
-    }
-    auto ret = JSONValue::object();
-    ret.set("type", JSONValue { "object" });
-    ret.set("properties", members);
-    ret.set("required", required);
-    ret.set("additionalProperties", JSONValue { false });
-    return ret;
+    return nullable(number_schema(description));
 }
 
 JSONValue sports_schema(std::span<SportCondition const> sports)
@@ -390,20 +340,18 @@ std::vector<SportCondition> summary_sports(ActivitySummaries const &summaries)
 
 JSONValue search_schema(std::span<SportCondition const> sports)
 {
-    auto words = JSONValue::object();
-    words.set("type", JSONValue { "array" });
-    words.set("items", string_schema());
-    auto date = string_schema();
+    auto const words = array_schema(string_schema());
+    auto       date = string_schema();
     date.set("format", JSONValue { "date" });
     auto near = object_schema({
-        { "lat", number_schema("Latitude of the place, in degrees") },
-        { "lon", number_schema("Longitude of the place, in degrees") },
-        { "radius_km", number_schema("How far from the place the activity may start, in km") },
+        { "lat", nullable_number("Latitude of the place, in degrees") },
+        { "lon", nullable_number("Longitude of the place, in degrees") },
+        { "radius_km", nullable_number("How far from the place the activity may start, in km") },
     });
     auto passes = object_schema({
-        { "lat", number_schema("Latitude of the place, in degrees") },
-        { "lon", number_schema("Longitude of the place, in degrees") },
-        { "radius_km", number_schema("How close to the place the activity's track has to come, in km") },
+        { "lat", nullable_number("Latitude of the place, in degrees") },
+        { "lon", nullable_number("Longitude of the place, in degrees") },
+        { "radius_km", nullable_number("How close to the place the activity's track has to come, in km") },
     });
     return object_schema({
         { "sports", sports_schema(sports) },
@@ -411,12 +359,12 @@ JSONValue search_schema(std::span<SportCondition const> sports)
         { "to", nullable(date) },
         { "near", nullable(near) },
         { "passes", nullable(passes) },
-        { "min_distance_km", number_schema("km") },
-        { "max_distance_km", number_schema("km") },
-        { "min_moving_minutes", number_schema("Moving time, in minutes") },
-        { "max_moving_minutes", number_schema("Moving time, in minutes") },
-        { "min_ascent_m", number_schema("Climbing, in metres") },
-        { "max_ascent_m", number_schema("Climbing, in metres") },
+        { "min_distance_km", nullable_number("km") },
+        { "max_distance_km", nullable_number("km") },
+        { "min_moving_minutes", nullable_number("Moving time, in minutes") },
+        { "max_moving_minutes", nullable_number("Moving time, in minutes") },
+        { "min_ascent_m", nullable_number("Climbing, in metres") },
+        { "max_ascent_m", nullable_number("Climbing, in metres") },
         { "title_words", words },
         { "explanation", string_schema() },
     });
