@@ -993,10 +993,13 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
     } break;
     case mesg_num::lap: {
         if (depth == LoadingDepth::Deep) {
+            // Zwift ends some rides with empty laps: no start time, a
+            // timestamp of 0, a second long. One that can't be read is left
+            // out, not the activity.
             auto l = make_from_rec<ST::lap>(rec);
             if (!l) {
-                warning(Storage, "Error converting lap message to struct: {}", l.error());
-                return true;
+                trace(Storage, "Leaving out a lap that can't be read: {}", l.error());
+                return false;
             }
             Lap lap { };
             lap.segment.start_time = l->start_time;
@@ -1011,10 +1014,13 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
     } break;
     case mesg_num::record: {
         if (depth == LoadingDepth::Deep) {
+            // Garmin's pool swims have a record per length, with no
+            // timestamp. One that can't be read is left out, not the
+            // activity: a swim without records is a stub.
             auto r = make_from_rec<ST::record>(rec);
             if (!r) {
-                warning(Storage, "Error converting record message to struct: {}", r.error());
-                return true;
+                trace(Storage, "Leaving out a record that can't be read: {}", r.error());
+                return false;
             }
             records.emplace_back(*r);
         }

@@ -322,6 +322,53 @@ void test_lap_from_the_end_is_left_out()
     CHECK_EQ(static_cast<i64>(t.activity.segment.end_time.timestamp), static_cast<i64>(Start) + DateTime::FIT_TIMESTAMP_OFFSET + 1800);
 }
 
+// Zwift ends some rides with empty laps: no start time, a timestamp of
+// 0, a second long. The ride loads, without them; these used to make it
+// "not an activity".
+void test_lap_without_a_start_time_is_left_out()
+{
+    FITBuilder fit;
+    add_file_id(fit, 260);
+    add_record(fit, 0, 100.0f, 80);
+    add_record(fit, 60, 100.0f, 80);
+    add_lap(fit, 0, 60);
+    fit.message(1);
+    fit.u32_le(0);
+    fit.u32_le(0xFFFFFFFF); // Invalid: no start time
+    fit.u32_le(1000);
+    fit.u32_le(0);
+    add_session(fit, 60, 0);
+    LoadedActivity t { fit.file() };
+    CHECK(t.loaded);
+    CHECK_EQ(t.activity.laps.size(), 1uz);
+    CHECK_EQ(t.activity.records.size(), 2uz);
+}
+
+// A pool swim has a record per length, with its distance and speed but no
+// timestamp. The swim loads, as a stub when no record has a timestamp.
+void test_records_without_a_timestamp_are_left_out()
+{
+    FITBuilder fit;
+    add_file_id(fit, 1);
+    fit.definition(2, 20,
+        {
+            { .num = 253, .size = 4, .base_type = Uint32 },
+            { .num = 5, .size = 4, .base_type = Uint32 },
+        });
+    for (u32 length = 1; length <= 3; ++length) {
+        fit.message(2);
+        fit.u32_le(0xFFFFFFFF); // Invalid: no timestamp
+        fit.u32_le(length * 2500);
+    }
+    add_lap(fit, 0, 120);
+    add_session(fit, 120, 0);
+    LoadedActivity t { fit.file() };
+    CHECK(t.loaded);
+    CHECK(t.activity.records.empty());
+    CHECK(t.activity.is_stub());
+    CHECK_EQ(t.activity.laps.size(), 1uz);
+}
+
 // A record with compressed speed and distance (field 8) of base type
 // `base_type`, three bytes.
 std::string compressed_speed_record(u8 base_type, u8 b0, u8 b1, u8 b2)
@@ -1353,6 +1400,8 @@ int main()
     test_session_without_timer_time();
     test_session_and_lap_without_timestamp();
     test_lap_from_the_end_is_left_out();
+    test_lap_without_a_start_time_is_left_out();
+    test_records_without_a_timestamp_are_left_out();
     test_unsupported_header_size();
     test_compressed_speed_cut_short();
     test_session_total_ascent_is_loaded();
