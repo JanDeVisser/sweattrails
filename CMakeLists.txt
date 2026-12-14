@@ -284,6 +284,7 @@ add_executable(
         src/App/DataDir.cpp
         src/App/Desktop.cpp
         src/App/Claude.cpp
+        src/App/storage/Plan.cpp
         src/App/Http.cpp
         src/App/OAuth.cpp
         src/App/Map.h
@@ -1092,6 +1093,14 @@ sweattrails_test(
         src/App/Coordinates.cpp
 )
 target_include_directories(tracks_test PRIVATE src/App)
+
+sweattrails_test(
+        plan_test
+        test/PlanTest.cpp
+        src/App/storage/Plan.cpp
+        src/App/storage/Volume.cpp
+)
+target_include_directories(plan_test PRIVATE src/App)
 
 sweattrails_test(
         claude_test
