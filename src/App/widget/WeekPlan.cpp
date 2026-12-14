@@ -132,6 +132,12 @@ std::string no_plan_md_line(fs::path const &plan_md)
     return std::format("No PLAN.md: put your races, injuries and how you like your week in {}", plan_md.string());
 }
 
+std::string plan_ready_line(chrono::year_month_day monday)
+{
+    return std::format("The plan for the week of {} {:%b} {} is ready: Left and Right go to it",
+        static_cast<unsigned>(monday.day()), monday.month(), static_cast<int>(monday.year()));
+}
+
 std::string plan_hint(PlanWeeks const &weeks, chrono::year_month_day monday, bool has_plan, bool asking)
 {
     std::vector<std::string> parts;

@@ -3491,6 +3491,8 @@ void SweatTrails::notif_plan_answered(Notification::Payload const &data)
     }
     if (!box || box->status != ModalStatus::Active) {
         box = open_plan_box(the, plan.monday);
+    } else if (box->monday != plan.monday) {
+        the->set_status(plan_ready_line(plan.monday));
     }
     box->plan_arrived(plan);
 }

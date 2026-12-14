@@ -103,6 +103,7 @@ void test_no_plan_and_hint()
     CHECK_EQ(plan_hint(weeks, Monday, false, false), "Left, Right: other weeks · R: ask Claude · Esc: close");
     CHECK_EQ(plan_hint(weeks, LastMonday, true, false), "Left, Right: other weeks · Esc: close");
     CHECK_EQ(plan_hint(weeks, Monday, true, true), "Asking Claude for a plan… · Left, Right: other weeks · Esc: close");
+    CHECK_EQ(plan_ready_line(NextMonday), "The plan for the week of 21 Dec 2026 is ready: Left and Right go to it");
     CHECK(no_plan_md_line("/config/PLAN.md").ends_with("how you like your week in /config/PLAN.md"));
 }
 
