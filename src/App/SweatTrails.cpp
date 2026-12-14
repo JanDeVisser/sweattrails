@@ -2749,6 +2749,10 @@ void request_plan(pSweatTrails const &sweattrails, std::chrono::year_month_day m
     sweattrails->set_status(AskingForPlan);
     if (auto const box = sweattrails->plan_box.lock(); box) {
         box->asking = true;
+        // It says less while asking.
+        if (box->status == ModalStatus::Active) {
+            box->resize();
+        }
     }
     sweattrails->plan_thread = std::jthread {
         [settings = *settings, question = std::move(question)](std::stop_token const &stop) {

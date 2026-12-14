@@ -118,10 +118,10 @@ bool PlanWeeks::can_ask(chrono::year_month_day monday) const
     return monday == this_monday() || monday == next_monday();
 }
 
-std::vector<std::string> no_plan_lines(PlanWeeks const &weeks, chrono::year_month_day monday)
+std::vector<std::string> no_plan_lines(PlanWeeks const &weeks, chrono::year_month_day monday, bool asking)
 {
     std::vector<std::string> ret { "No plan for this week" };
-    if (weeks.can_ask(monday)) {
+    if (weeks.can_ask(monday) && !asking) {
         ret.emplace_back("R asks Claude for one");
     }
     return ret;
@@ -294,7 +294,7 @@ void PlanBox::resize()
         }
         height += Margin + static_cast<float>(laid_out.notes.size()) * row;
     } else {
-        height += static_cast<float>(no_plan_lines(weeks, monday).size()) * (row + RowSpacing);
+        height += static_cast<float>(no_plan_lines(weeks, monday, asking).size()) * (row + RowSpacing);
     }
     if (missing_plan_md) {
         height += Margin + static_cast<float>(wrap_words(no_plan_md_line(*missing_plan_md), viewport.width - 2 * Margin, [](std::string_view text) { return text_width(text, FontSize::Small); }).size()) * small;
@@ -354,7 +354,7 @@ void PlanBox::draw()
             }
         }
     } else {
-        for (auto const &text : no_plan_lines(weeks, monday)) {
+        for (auto const &text : no_plan_lines(weeks, monday, asking)) {
             render_text(Margin, y, text, FontSize::Medium, LIGHTGRAY);
             y += row + RowSpacing;
         }

@@ -62,9 +62,10 @@ struct PlanWeeks {
 };
 
 // What the box shows of the week of `monday`, besides the days: the
-// lines in place of the days for a week without a plan, the note when
+// lines in place of the days for a week without a plan (without saying R
+// asks for one while a plan is on its way), the note when
 // there's no PLAN.md, and the hint at the bottom.
-[[nodiscard]] std::vector<std::string> no_plan_lines(PlanWeeks const &weeks, std::chrono::year_month_day monday);
+[[nodiscard]] std::vector<std::string> no_plan_lines(PlanWeeks const &weeks, std::chrono::year_month_day monday, bool asking);
 [[nodiscard]] std::string              no_plan_md_line(fs::path const &plan_md);
 // The status line's, when a plan arrives for a week the box isn't on.
 [[nodiscard]] std::string plan_ready_line(std::chrono::year_month_day monday);

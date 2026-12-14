@@ -97,8 +97,10 @@ void test_weeks()
 void test_no_plan_and_hint()
 {
     PlanWeeks const weeks { .today = Thursday, .earliest = LastMonday };
-    CHECK_EQ(no_plan_lines(weeks, Monday), (std::vector<std::string> { "No plan for this week", "R asks Claude for one" }));
-    CHECK_EQ(no_plan_lines(weeks, LastMonday), (std::vector<std::string> { "No plan for this week" }));
+    CHECK_EQ(no_plan_lines(weeks, Monday, false), (std::vector<std::string> { "No plan for this week", "R asks Claude for one" }));
+    CHECK_EQ(no_plan_lines(weeks, LastMonday, false), (std::vector<std::string> { "No plan for this week" }));
+    // R does nothing while a plan is on its way.
+    CHECK_EQ(no_plan_lines(weeks, Monday, true), (std::vector<std::string> { "No plan for this week" }));
     CHECK_EQ(plan_hint(weeks, Monday, true, false), "Left, Right: other weeks · R: ask Claude again · Esc: close");
     CHECK_EQ(plan_hint(weeks, Monday, false, false), "Left, Right: other weeks · R: ask Claude · Esc: close");
     CHECK_EQ(plan_hint(weeks, LastMonday, true, false), "Left, Right: other weeks · Esc: close");
