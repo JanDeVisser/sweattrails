@@ -2757,7 +2757,7 @@ void request_plan(pSweatTrails const &sweattrails, std::chrono::year_month_day m
             if (stop.stop_requested()) {
                 return;
             }
-            SweatTrails::the()->notify<NotificationType::PlanAnswered>(PlanAnswered { .monday = question.monday, .old_plan = question.old_plan, .result = std::move(result) });
+            SweatTrails::the()->notify<NotificationType::PlanAnswered>(PlanAnswered { .monday = question.monday, .asked_on = question.today, .old_plan = question.old_plan, .result = std::move(result) });
         }
     };
 }
@@ -3483,7 +3483,9 @@ void SweatTrails::notif_plan_answered(Notification::Payload const &data)
         }
         return;
     }
-    auto const plan = merge_plan(answered.old_plan, *answered.result, today());
+    // The days gone when Claude was asked, which planned from then on: an
+    // answer after midnight would otherwise lose a day.
+    auto const plan = merge_plan(answered.old_plan, *answered.result, answered.asked_on);
     if (auto const written = write_plan(plans_dir(the->user_config_dir), plan); !written) {
         message_box(std::format("The plan couldn't be saved: {}", written.error().to_string()));
     }

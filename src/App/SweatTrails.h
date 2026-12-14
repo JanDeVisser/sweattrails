@@ -358,10 +358,11 @@ struct LastAsk {
 };
 
 // Sent by the thread that asks Claude for a weekly plan: the week, the
-// plan it had when Claude was asked, and Claude's plan, or why there's
-// none (specs/77-weekly-plan.md).
+// day Claude was asked and the plan the week had then, and Claude's plan,
+// or why there's none (specs/77-weekly-plan.md).
 struct PlanAnswered {
     std::chrono::year_month_day monday { };
+    std::chrono::year_month_day asked_on { };
     std::optional<WeekPlan>     old_plan { };
     PlanResult                  result { };
 };
