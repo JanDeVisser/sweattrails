@@ -2572,7 +2572,7 @@ std::optional<ClaudeSettings> claude_or_message(pSweatTrails const &sweattrails)
     }
     auto ant = find_ant();
     if (!ant) {
-        message_box(no_login_message({ }));
+        message_box(no_login_message(AskingForActivities, { }));
         return { };
     }
     settings.ant = std::move(*ant);
@@ -3196,7 +3196,7 @@ void SweatTrails::notif_claude_answered(Notification::Payload const &data)
             return;
         }
         if (error.kind == AskError::Kind::NotLoggedIn) {
-            message_box(no_login_message(error.message));
+            message_box(no_login_message(AskingForActivities, error.message));
             return;
         }
         // Closing it opens the prompt again, to try again.
