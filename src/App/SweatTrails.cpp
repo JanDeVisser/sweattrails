@@ -1699,6 +1699,12 @@ void cmd_device_laps(pSweatTrails const &sweattrails, JSONValue const &)
     set_laps(sweattrails, *activity, std::nullopt);
 }
 
+// Today, in the computer's time zone, as the store files activities.
+std::chrono::year_month_day local_today()
+{
+    return day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr))));
+}
+
 // Opens the summaries on this year by week, on `sport`, or else on the
 // sport of the activity on display.
 void open_summaries(pSweatTrails const &sweattrails, std::optional<VolumeSport> sport)
@@ -1706,8 +1712,7 @@ void open_summaries(pSweatTrails const &sweattrails, std::optional<VolumeSport> 
     if (auto const &activity = sweattrails->activity_display->activity; !sport && activity) {
         sport = volume_sport(activity->activity.sport, activity->activity.sub_sport);
     }
-    auto const now = DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)));
-    auto const today = std::chrono::year { now.year } / std::chrono::month { static_cast<unsigned>(now.month) + 1 } / std::chrono::day { now.day_of_month };
+    auto const today = local_today();
     sweattrails->summaries_screen->thresholds = sweattrails->storage.thresholds;
     sweattrails->summaries_screen->thresholds_error = sweattrails->thresholds_error;
     sweattrails->summaries_screen->open(sport.value_or(VolumeSport::Running), today);
@@ -1802,7 +1807,7 @@ void cmd_gear_list(pSweatTrails const &sweattrails, JSONValue const &)
         return;
     }
     sweattrails->read_gear_file();
-    auto const today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr))));
+    auto const today = local_today();
     sweattrails->gear_screen->open(sweattrails->gear, gear_path(sweattrails->storage), today, sweattrails->gear_error);
     sweattrails->gear_screen->set_summaries(sweattrails->summaries);
     sweattrails->schedule<JobType::ReadGearPicks>(GearPicksRequest { .summaries = sweattrails->summaries });
@@ -2632,7 +2637,7 @@ void ask_for_activities(pSweatTrails const &sweattrails, std::string const &ques
     sweattrails->set_status(AskingClaude);
     SearchQuestion asked {
         .question = question,
-        .today = day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr)))),
+        .today = local_today(),
         .sports = summary_sports(sweattrails->summaries),
         .hotspots = settings->send_hotspots ? hotspots(sweattrails->summaries) : std::vector<Hotspot> { },
     };
@@ -2685,11 +2690,6 @@ void cmd_ask_activities(pSweatTrails const &sweattrails, JSONValue const &)
 // What the status line says while Claude makes a plan.
 constexpr char const AskingForPlan[] = "Asking Claude for a plan…";
 
-std::chrono::year_month_day today()
-{
-    return day_of(DateTime::from_timestamp(static_cast<i32>(std::time(nullptr))));
-}
-
 // PLAN.md, as the user wrote it; none if it isn't there.
 std::optional<std::string> read_plan_md(fs::path const &path)
 {
@@ -2715,7 +2715,7 @@ std::shared_ptr<PlanBox> open_plan_box(pSweatTrails const &sweattrails, std::chr
     std::error_code error;
     auto const      missing = fs::exists(plan_md, error) ? std::nullopt : std::optional { plan_md };
     auto const      ask = [](std::chrono::year_month_day week) { request_plan(SweatTrails::the(), week); };
-    auto            box = std::make_shared<PlanBox>(plans_dir(sweattrails->user_config_dir), today(), missing, ask);
+    auto            box = std::make_shared<PlanBox>(plans_dir(sweattrails->user_config_dir), local_today(), missing, ask);
     box->show_week(monday);
     box->asking = sweattrails->planning;
     box->show();
@@ -2736,7 +2736,7 @@ void request_plan(pSweatTrails const &sweattrails, std::chrono::year_month_day m
     if (!settings) {
         return;
     }
-    auto const   day = today();
+    auto const   day = local_today();
     auto const  &config = sweattrails->user_config_dir;
     PlanQuestion question {
         .today = day,
@@ -2773,7 +2773,7 @@ void cmd_weekly_plan(pSweatTrails const &sweattrails, JSONValue const &)
     if (!sweattrails->modals.empty()) {
         return;
     }
-    auto const monday = monday_of(today());
+    auto const monday = monday_of(local_today());
     if (sweattrails->planning || read_plan(plans_dir(sweattrails->user_config_dir), monday)) {
         open_plan_box(sweattrails, monday);
         return;
