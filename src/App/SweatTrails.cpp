@@ -3451,9 +3451,6 @@ void SweatTrails::notif_uploaded_to_strava(Notification::Payload const &data)
     message_box(report.text);
 }
 
-// Keeps the weather in the sidecar, whether the box is still open or not,
-// and shows it if it is. Nothing is kept for an error, so that the box
-// asks again next time.
 // Claude's plan: saved, and shown in the plan's box, which opens if it
 // was closed. Or why there's none.
 void SweatTrails::notif_plan_answered(Notification::Payload const &data)
@@ -3496,6 +3493,9 @@ void SweatTrails::notif_plan_answered(Notification::Payload const &data)
     box->plan_arrived(plan);
 }
 
+// Keeps the weather in the sidecar, whether the box is still open or not,
+// and shows it if it is. Nothing is kept for an error, so that the box
+// asks again next time.
 void SweatTrails::notif_weather_arrived(Notification::Payload const &data)
 {
     auto const &arrived = std::get<WeatherArrived>(data);
