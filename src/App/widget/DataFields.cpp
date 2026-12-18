@@ -221,9 +221,101 @@ void add_elevation_lines(std::vector<DataLine> &lines, Segment const &segment, s
     lines.push_back(DataLine { .left = DataField { "Climbed", std::format("{:.0f} m", segment.climb()) } });
 }
 
+std::string stroke_name(FIT::swim_stroke stroke)
+{
+    switch (stroke) {
+    case FIT::swim_stroke::freestyle:
+        return "Freestyle";
+    case FIT::swim_stroke::backstroke:
+        return "Backstroke";
+    case FIT::swim_stroke::breaststroke:
+        return "Breaststroke";
+    case FIT::swim_stroke::butterfly:
+        return "Butterfly";
+    case FIT::swim_stroke::drill:
+        return "Drill";
+    case FIT::swim_stroke::mixed:
+        return "Mixed";
+    case FIT::swim_stroke::im:
+        return "IM";
+    }
+    return "";
+}
+
+// "25 m", or "22.86 m" for a 25 yd pool.
+std::string format_pool_length(float32 meters)
+{
+    auto const centimeters = std::lround(meters * 100);
+    return centimeters % 100 == 0 ? std::format("{} m", centimeters / 100) : std::format("{:.2f} m", meters);
+}
+
+std::optional<std::string> swim_pace(SwimStats const &swim)
+{
+    if (swim.distance <= 0 || swim.moving.elapsed == 0) {
+        return { };
+    }
+    auto const seconds = static_cast<float32>(swim.moving.elapsed) + swim.moving.fraction;
+    return format_swim_pace(seconds * 100 / swim.distance);
+}
+
+// A pool swim's: its pace, its pool, how many lengths, and how they were
+// swum. A rest has none of them.
+void add_swim_lines(std::vector<DataLine> &lines, Activity const &activity, SwimStats const &swim)
+{
+    if (swim.is_rest()) {
+        return;
+    }
+    DataLine pace { };
+    if (auto const p = swim_pace(swim); p) {
+        pace.left = DataField { "Avg Pace", *p };
+    }
+    if (activity.pool_length) {
+        pace.right = DataField { "Pool Length", format_pool_length(*activity.pool_length) };
+    }
+    if (pace.left || pace.right) {
+        lines.push_back(pace);
+    }
+    DataLine strokes { .left = DataField { "Lengths", std::format("{}", swim.lengths) } };
+    if (swim.strokes_per_length) {
+        strokes.right = DataField { "Strokes/Length", std::format("{:.1f}", *swim.strokes_per_length) };
+    }
+    lines.push_back(strokes);
+    DataLine swolf { };
+    if (swim.swolf) {
+        swolf.left = DataField { "SWOLF", std::format("{:.0f}", *swim.swolf) };
+    }
+    if (!swim.all_freestyle && swim.main_stroke) {
+        swolf.right = DataField { "Stroke", stroke_name(*swim.main_stroke) };
+    }
+    if (swolf.left || swolf.right) {
+        lines.push_back(swolf);
+    }
+}
+
+// A pool swim's laps are its intervals, numbered among themselves, and
+// its rests: the interval lap `lap` is, from 1, or none for a rest.
+std::optional<size_t> interval_number(Activity const &activity, size_t lap)
+{
+    auto const is_rest = [](Lap const &l) { return l.segment.swim && l.segment.swim->is_rest(); };
+    if (is_rest(activity.laps[lap])) {
+        return { };
+    }
+    auto const before = std::ranges::count_if(activity.laps.begin(), activity.laps.begin() + static_cast<std::ptrdiff_t>(lap), std::not_fn(is_rest));
+    return static_cast<size_t>(before) + 1;
+}
+
+size_t interval_count(Activity const &activity)
+{
+    return static_cast<size_t>(std::ranges::count_if(activity.laps, [](Lap const &l) { return !l.segment.swim || !l.segment.swim->is_rest(); }));
+}
+
 // The summary of any segment, the activity's or a lap's.
 std::string segment_summary(Activity const &activity, Segment const &segment)
 {
+    // A rest only has its time.
+    if (segment.swim && segment.swim->is_rest()) {
+        return format_moving_time(segment.elapsed);
+    }
     std::vector<std::string> parts;
     if (segment.distance > 0) {
         parts.push_back(format_distance(segment.distance));
@@ -245,6 +337,11 @@ std::string segment_summary(Activity const &activity, Segment const &segment)
 std::string format_pace(float32 seconds_per_km)
 {
     return std::format("{} min/km", pace_minutes(seconds_per_km));
+}
+
+std::string format_swim_pace(float32 seconds_per_100m)
+{
+    return std::format("{} /100m", pace_minutes(seconds_per_100m));
 }
 
 std::string pace_minutes(float32 seconds_per_km)
@@ -370,7 +467,10 @@ std::string lap_summary(Activity const &activity, size_t lap)
 {
     // A lap with a name, a multisport activity's leg, goes by it.
     auto const &title = activity.laps[lap].title;
-    auto const  name = title.empty() ? std::format("Lap {} of {}", lap + 1, activity.laps.size()) : title;
+    auto        name = title.empty() ? std::format("Lap {} of {}", lap + 1, activity.laps.size()) : title;
+    if (activity.is_pool_swim() && title.empty()) {
+        name = std::format("Lap {} of {}", interval_number(activity, lap).value_or(0), interval_count(activity));
+    }
     return std::format("{} · {}{}", name, segment_summary(activity, activity.laps[lap].segment), recording_suffix(activity));
 }
 
@@ -494,6 +594,11 @@ std::vector<DataLine> data_fields(Activity const &activity, Segment const &segme
     std::vector<DataLine> lines;
     // The distance and the moving time are in the summary.
     lines.push_back(DataLine { .left = DataField { "Elapsed Time", format_elapsed_time(segment.elapsed) } });
+    if (segment.swim && activity.is_pool_swim()) {
+        add_swim_lines(lines, activity, *segment.swim);
+        add_hr_lines(lines, segment, first_record);
+        return lines;
+    }
     if (segment.distance > 0) {
         add_speed_lines(lines, activity, segment, first_record);
     }
@@ -526,8 +631,60 @@ size_t most_data_lines(Activity const &activity, std::optional<Comparison> const
 
 // A column for each kind of data the activity has. The activity's segment
 // decides, so that a column doesn't come and go with the laps on screen.
+namespace {
+
+// A pool swim's laps: its intervals, and its rests with only their time.
+LapTable swim_lap_table(Activity const &activity)
+{
+    using Cell = std::function<std::string(SwimStats const &)>;
+    struct Column {
+        TableColumn column;
+        Cell        cell;
+    };
+    std::vector<Column> columns {
+        { { .header = "Lengths", .right_aligned = true }, [](SwimStats const &swim) { return std::format("{}", swim.lengths); } },
+        { { .header = "Distance", .right_aligned = true }, [](SwimStats const &swim) { return format_distance(swim.distance); } },
+        { { .header = "Pace", .right_aligned = true }, [](SwimStats const &swim) { return swim_pace(swim).value_or(""); } },
+        { { .header = "Str/Len", .right_aligned = true }, [](SwimStats const &swim) {
+             return swim.strokes_per_length ? std::format("{:.1f}", *swim.strokes_per_length) : std::string { };
+         } },
+        { { .header = "SWOLF", .right_aligned = true }, [](SwimStats const &swim) {
+             return swim.swolf ? std::format("{:.0f}", *swim.swolf) : std::string { };
+         } },
+    };
+    auto const hr = has_hr(activity.segment);
+
+    LapTable table;
+    table.columns.push_back({ .header = "Lap", .right_aligned = true });
+    table.columns.push_back({ .header = "Time", .right_aligned = true });
+    for (auto const &column : columns) {
+        table.columns.push_back(column.column);
+    }
+    if (hr) {
+        table.columns.push_back({ .header = "Avg HR", .right_aligned = true });
+    }
+    for (auto ix = 0uz; ix < activity.laps.size(); ++ix) {
+        auto const &segment = activity.laps[ix].segment;
+        auto const  number = interval_number(activity, ix);
+        TableRow    row { number ? std::format("{}", *number) : std::string { "Rest" }, format_moving_time(segment.elapsed) };
+        for (auto const &column : columns) {
+            row.push_back(number && segment.swim ? column.cell(*segment.swim) : std::string { });
+        }
+        if (hr) {
+            row.push_back(number && has_hr(segment) ? std::format("{} bpm", static_cast<int>(segment.computed_hr_range.range->average)) : std::string { });
+        }
+        table.rows.push_back(std::move(row));
+    }
+    return table;
+}
+
+}
+
 LapTable lap_table(Activity const &activity, std::vector<std::optional<Comparison>> const &laps_compared)
 {
+    if (activity.is_pool_swim()) {
+        return swim_lap_table(activity);
+    }
     using Cell = std::function<std::string(Segment const &)>;
     struct Column {
         TableColumn column;

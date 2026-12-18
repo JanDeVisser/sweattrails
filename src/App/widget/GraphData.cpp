@@ -30,6 +30,7 @@ std::optional<float> value_of(record const &rec, GraphValue value)
         return as_float(rec.altitude);
     case GraphValue::Speed:
     case GraphValue::Pace:
+    case GraphValue::SwimPace:
         return as_float(rec.speed);
     case GraphValue::HeartRate:
         return as_float(real_heart_rate(rec));
@@ -191,6 +192,13 @@ std::optional<GraphScale> graph_scale(GraphValue value, std::span<GraphSeries co
             ret->top = std::max(ret->top, *v);
         }
     }
+    if (ret && value == GraphValue::SwimPace) {
+        // The lengths are all moving, and a rest has no value.
+        auto const slowest = 100 / SlowestSwimPace;
+        if (ret->top > slowest) {
+            ret->bottom = std::max(ret->bottom, slowest);
+        }
+    }
     if (ret && value == GraphValue::Pace) {
         if (ret->top <= 0) {
             return { };
@@ -295,6 +303,14 @@ GraphLabel legend_range(Activity const &activity, GraphValue value, GraphScale c
         }
         return GraphLabel { std::format("Pace {}–{} min/km", fastest, slowest), SpeedColor };
     }
+    case GraphValue::SwimPace: {
+        auto const fastest = pace_minutes(100 / scale.top);
+        auto const slowest = pace_minutes(100 / scale.bottom);
+        if (scale.bottom <= 0 || slowest == fastest) {
+            return GraphLabel { std::format("Pace {} /100m", fastest), SpeedColor };
+        }
+        return GraphLabel { std::format("Pace {}–{} /100m", fastest, slowest), SpeedColor };
+    }
     case GraphValue::HeartRate:
         return label("HR", "bpm", 1, HeartRateColor);
     case GraphValue::Power:
@@ -329,7 +345,10 @@ std::vector<GraphLabel> legend_values(Activity const &activity, record const &re
     if (recorded.altitude) {
         ret.push_back({ std::format("Alt {} m", std::lround(*recorded.altitude)), AltitudeColor });
     }
-    if (recorded.speed && is_on_foot(activity)) {
+    if (activity.is_pool_swim()) {
+        auto const swimming = recorded.speed && *recorded.speed > 0;
+        ret.push_back({ swimming ? std::format("Pace {}", format_swim_pace(100 / *recorded.speed)) : std::string { "Pace –" }, SpeedColor });
+    } else if (recorded.speed && is_on_foot(activity)) {
         auto const moving = *recorded.speed >= RangeMovingSpeed;
         ret.push_back({ moving ? std::format("Pace {}", format_pace(1000 / *recorded.speed)) : std::string { "Pace –" }, SpeedColor });
     } else if (recorded.speed) {

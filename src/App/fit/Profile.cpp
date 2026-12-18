@@ -38,7 +38,7 @@ std::ostream &format_record<mesg_num::activity>(std::ostream &out, FITDataRecord
 
 constexpr static TypeMetaData session_meta {
     .mesg_num = mesg_num::session,
-    .num_fields = 12,
+    .num_fields = 13,
     .fields = {
         { .name = "timestamp", .num = 253, .units = MetaDataUnits::DateTime, .optional = true, .base_type = FITBaseType::sint32, .fld_offset = offsetof(session, timestamp) },
         { .name = "start time", .num = 2, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(session, start_time) },
@@ -52,6 +52,7 @@ constexpr static TypeMetaData session_meta {
         { .name = "num laps", .num = 26, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(session, num_laps) },
         { .name = "total moving time", .num = 59, .scale = 1000, .optional = true, .base_type = FITBaseType::uint32, .fld_offset = offsetof(session, total_moving_time) },
         { .name = "total ascent", .num = 22, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(session, total_ascent) },
+        { .name = "pool length", .num = 44, .scale = 100, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(session, pool_length) },
     },
 };
 
@@ -72,7 +73,8 @@ std::expected<session, FITError> make_from_rec(FITDataRecord const &rec)
         u16,
         u16,
         f32,
-        u16>(rec);
+        u16,
+        f32>(rec);
 }
 
 template<>
@@ -98,14 +100,27 @@ constexpr static TypeMetaData lap_meta {
     },
 };
 
+namespace {
+
+// A timestamp before the start plus the elapsed time isn't the end: the
+// 2025 Garmin that wrote its laps and session at the start of a pool swim
+// stamped them all with the file's start.
+DateTime end_of(std::optional<DateTime> const &timestamp, DateTime const &start_time, f32 total_elapsed_time)
+{
+    auto const end = start_time.end(Duration { total_elapsed_time });
+    return timestamp && timestamp->timestamp >= end.timestamp ? *timestamp : end;
+}
+
+}
+
 DateTime lap::end_time() const
 {
-    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+    return end_of(timestamp, start_time, total_elapsed_time);
 }
 
 DateTime session::end_time() const
 {
-    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+    return end_of(timestamp, start_time, total_elapsed_time);
 }
 
 template<>
@@ -239,6 +254,43 @@ template<>
 std::ostream &format_record<mesg_num::record>(std::ostream &out, FITDataRecord const &rec)
 {
     return format_record_<record_meta>(out, rec);
+}
+
+constexpr static TypeMetaData length_meta {
+    .mesg_num = mesg_num::length,
+    .num_fields = 8,
+    .fields = {
+        { .name = "start time", .num = 2, .units = MetaDataUnits::DateTime, .optional = false, .base_type = FITBaseType::sint32, .fld_offset = offsetof(length, start_time) },
+        { .name = "total elapsed time", .num = 3, .scale = 1000, .optional = false, .base_type = FITBaseType::uint32, .fld_offset = offsetof(length, total_elapsed_time) },
+        { .name = "total timer time", .num = 4, .scale = 1000, .optional = true, .base_type = FITBaseType::uint32, .fld_offset = offsetof(length, total_timer_time) },
+        { .name = "total strokes", .num = 5, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(length, total_strokes) },
+        { .name = "avg speed", .num = 6, .scale = 1000, .optional = true, .base_type = FITBaseType::uint16, .fld_offset = offsetof(length, avg_speed) },
+        { .name = "swim stroke", .num = 7, .optional = true, .base_type = FITBaseType::enum_, .fld_offset = offsetof(length, swim_stroke) },
+        { .name = "avg swimming cadence", .num = 9, .optional = true, .base_type = FITBaseType::uint8, .fld_offset = offsetof(length, avg_swimming_cadence) },
+        { .name = "length type", .num = 12, .optional = true, .base_type = FITBaseType::enum_, .fld_offset = offsetof(length, length_type) },
+    },
+};
+
+template<>
+std::expected<length, FITError> make_from_rec(FITDataRecord const &rec)
+{
+    return make_from_rec_<
+        length,
+        length_meta,
+        DateTime,
+        f32,
+        f32,
+        u16,
+        f32,
+        swim_stroke,
+        u8,
+        length_type>(rec);
+}
+
+template<>
+std::ostream &format_record<mesg_num::length>(std::ostream &out, FITDataRecord const &rec)
+{
+    return format_record_<length_meta>(out, rec);
 }
 
 constexpr static TypeMetaData workout_meta {

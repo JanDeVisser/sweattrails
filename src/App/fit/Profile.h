@@ -212,6 +212,29 @@ enum class sub_sport : u8 {
     SUB_SPORT(ENUMVALUE_INT)
 };
 
+// The stroke a pool swim's length was swum in.
+#define SWIM_STROKE(S) \
+    S(freestyle, 0)    \
+    S(backstroke, 1)   \
+    S(breaststroke, 2) \
+    S(butterfly, 3)    \
+    S(drill, 4)        \
+    S(mixed, 5)        \
+    S(im, 6)
+
+enum class swim_stroke : u8 {
+    SWIM_STROKE(ENUMVALUE_INT)
+};
+
+// A length swum, or a rest, idle, between lengths.
+#define LENGTH_TYPE(S) \
+    S(idle, 0)         \
+    S(active, 1)
+
+enum class length_type : u8 {
+    LENGTH_TYPE(ENUMVALUE_INT)
+};
+
 // How a device in a device_info message is connected to the one that
 // recorded the file: local is one of its own parts, such as its GPS.
 #define SOURCE_TYPE(S)         \
@@ -305,8 +328,8 @@ struct record {
 };
 
 // A lap's and a session's timestamp is when it ended. Strava leaves it out
-// of the FIT files it makes itself: end_time() is then the start plus the
-// elapsed time.
+// of the FIT files it makes itself, and a Garmin wrote one that's too
+// early: end_time() is then the start plus the elapsed time.
 struct lap {
     std::optional<message_index> message_index = { };
     std::optional<DateTime>      timestamp = { };
@@ -335,10 +358,25 @@ struct session {
     std::optional<u16>       num_laps = { };
     std::optional<f32>       total_moving_time = { };
     std::optional<u16>       total_ascent = { };
+    std::optional<f32>       pool_length = { }; // m, for a pool swim
     std::vector<record>      records = { };
     std::vector<lap>         laps = { };
 
     [[nodiscard]] DateTime end_time() const;
+};
+
+// A length of a pool swim, or a rest between lengths. Its timestamp isn't
+// read: the Forerunner 910XT writes none. The start is in whole seconds,
+// the times in milliseconds.
+struct length {
+    DateTime                   start_time;
+    f32                        total_elapsed_time;
+    std::optional<f32>         total_timer_time = { };
+    std::optional<u16>         total_strokes = { };
+    std::optional<f32>         avg_speed = { };
+    std::optional<swim_stroke> swim_stroke = { };
+    std::optional<u8>          avg_swimming_cadence = { };
+    std::optional<length_type> length_type = { };
 };
 
 struct activity {
@@ -383,6 +421,8 @@ template<>
 std::expected<lap, FITError> make_from_rec(FITDataRecord const &rec);
 template<>
 std::expected<record, FITError> make_from_rec(FITDataRecord const &rec);
+template<>
+std::expected<length, FITError> make_from_rec(FITDataRecord const &rec);
 // A Wahoo ELEMNT logs where it is while it's paused, in message 0xFF00
 // (`vendor`), with the fields numbered as a record's. Only a Wahoo file's
 // can be taken for that: in another maker's, the number may mean
@@ -406,6 +446,8 @@ template<>
 std::ostream &format_record<mesg_num::lap>(std::ostream &out, FITDataRecord const &rec);
 template<>
 std::ostream &format_record<mesg_num::record>(std::ostream &out, FITDataRecord const &rec);
+template<>
+std::ostream &format_record<mesg_num::length>(std::ostream &out, FITDataRecord const &rec);
 template<>
 std::ostream &format_record<mesg_num::workout>(std::ostream &out, FITDataRecord const &rec);
 template<>

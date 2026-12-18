@@ -326,6 +326,7 @@ add_executable(
         src/App/storage/Activity.cpp
         src/App/storage/Backup.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Boundaries.cpp
         src/App/storage/Gaps.cpp
@@ -526,6 +527,7 @@ sweattrails_test(
         src/App/widget/SportIcon.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -558,6 +560,7 @@ sweattrails_test(
         src/App/widget/SportIcon.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -577,6 +580,7 @@ sweattrails_test(
         src/App/Zwift.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -611,6 +615,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -636,6 +641,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -658,6 +664,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -681,6 +688,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -701,6 +709,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -722,6 +731,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -744,6 +754,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -767,6 +778,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -790,6 +802,7 @@ sweattrails_test(
         src/App/overlay/TrackMap.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -822,6 +835,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -852,6 +866,7 @@ sweattrails_test(
         src/App/overlay/TrackMap.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -875,6 +890,7 @@ sweattrails_test(
         src/App/overlay/Template.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -896,6 +912,7 @@ sweattrails_test(
         src/App/overlay/Render.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -930,6 +947,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -959,6 +977,7 @@ sweattrails_test(
         src/App/overlay/TrackMap.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -978,6 +997,7 @@ sweattrails_test(
         src/App/storage/Boundaries.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -999,6 +1019,7 @@ sweattrails_test(
         src/App/storage/Comparison.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1017,6 +1038,7 @@ sweattrails_test(
         test/LapsTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1035,6 +1057,7 @@ sweattrails_test(
         test/SummariesTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1061,6 +1084,7 @@ sweattrails_test(
         src/App/storage/Search.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1135,6 +1159,7 @@ sweattrails_test(
         src/App/storage/Search.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1168,6 +1193,7 @@ sweattrails_test(
         src/App/storage/Search.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1223,6 +1249,7 @@ sweattrails_test(
         src/App/fit/FITPatch.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1256,6 +1283,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1282,6 +1310,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1304,6 +1333,7 @@ sweattrails_test(
         test/StubsTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1324,6 +1354,7 @@ sweattrails_test(
         src/App/fit/FITPatch.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1345,6 +1376,7 @@ sweattrails_test(
         src/App/fit/FITPatch.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1363,6 +1395,7 @@ sweattrails_test(
         test/LegsTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1375,6 +1408,14 @@ sweattrails_test(
 )
 target_include_directories(legs_test PRIVATE src/App)
 target_link_libraries(legs_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        swim_test
+        test/SwimTest.cpp
+        src/App/storage/Swim.cpp
+        src/App/Coordinates.cpp
+)
+target_include_directories(swim_test PRIVATE src/App)
 
 sweattrails_test(
         fitness_test
@@ -1391,6 +1432,7 @@ sweattrails_test(
         src/App/storage/Gear.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1411,6 +1453,7 @@ sweattrails_test(
         src/App/storage/Gear.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1432,6 +1475,7 @@ sweattrails_test(
         src/App/storage/Gear.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1458,6 +1502,7 @@ sweattrails_test(
         test/ActivityLoadTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1470,6 +1515,25 @@ sweattrails_test(
 )
 target_include_directories(activity_load_test PRIVATE src/App)
 target_link_libraries(activity_load_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
+        pool_swim_test
+        test/PoolSwimTest.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(pool_swim_test PRIVATE src/App)
+target_link_libraries(pool_swim_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
         fit_test
@@ -1485,6 +1549,7 @@ sweattrails_test(
         test/DeviceInfoTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1503,6 +1568,7 @@ sweattrails_test(
         test/ActivityMonthsTest.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1531,6 +1597,7 @@ sweattrails_test(
         src/App/storage/Garmin.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1560,6 +1627,7 @@ sweattrails_test(
         src/App/storage/Wahoo.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1581,6 +1649,7 @@ sweattrails_test(
         src/App/storage/Weather.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1602,6 +1671,7 @@ sweattrails_test(
         src/App/storage/Weather.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1629,6 +1699,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1657,6 +1728,7 @@ sweattrails_test(
         src/App/storage/Volume.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1679,6 +1751,7 @@ sweattrails_test(
         src/App/storage/StravaBacklog.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp
@@ -1700,6 +1773,7 @@ sweattrails_test(
         src/App/storage/StravaExport.cpp
         src/App/storage/Activity.cpp
         src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
         src/App/storage/Devices.cpp
         src/App/storage/Laps.cpp
         src/App/storage/Storage.cpp

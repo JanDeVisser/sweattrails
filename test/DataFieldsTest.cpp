@@ -868,6 +868,120 @@ void test_lap_fields()
     CHECK(pace.has_value() && pace->value == "4:10 min/km");
 }
 
+// A pool swim in a 25 m pool: an interval of 4 lengths, a rest, and an
+// interval of 2 lengths of breaststroke, as loading makes them from the
+// lengths.
+struct SwimActivity : TestActivity {
+    SwimActivity()
+        : TestActivity(sport::Swimming, std::vector<record>(30), { { 0, 10, 100, 80 }, { 10, 20, 0, 0 }, { 20, 30, 50, 50 } })
+    {
+        activity.sub_sport = FIT::sub_sport::lap_swimming;
+        activity.lengths = { Length { .active = true } };
+        activity.pool_length = 25;
+        activity.laps[0].segment.swim = SwimStats {
+            .lengths = 4,
+            .distance = 100,
+            .moving = Duration { 80 },
+            .strokes_per_length = 15.25f,
+            .swolf = 35.25f,
+            .main_stroke = FIT::swim_stroke::freestyle,
+        };
+        activity.laps[1].title = "Rest";
+        activity.laps[1].segment.elapsed = Duration { 45 };
+        activity.laps[1].segment.swim = SwimStats { };
+        activity.laps[2].segment.swim = SwimStats {
+            .lengths = 2,
+            .distance = 50,
+            .moving = Duration { 50 },
+            .strokes_per_length = 12,
+            .swolf = 37,
+            .main_stroke = FIT::swim_stroke::breaststroke,
+            .all_freestyle = false,
+        };
+        activity.segment.distance = 150;
+        activity.segment.moving = Duration { 130 };
+        activity.segment.swim = SwimStats {
+            .lengths = 6,
+            .distance = 150,
+            .moving = Duration { 130 },
+            .strokes_per_length = 14.2f,
+            .swolf = 35.8f,
+            .main_stroke = FIT::swim_stroke::freestyle,
+            .all_freestyle = false,
+        };
+    }
+
+    [[nodiscard]] std::vector<std::string> labels(Segment const &segment) const
+    {
+        std::vector<std::string> ret;
+        for (auto const &line : data_fields(activity, segment, 0)) {
+            for (auto const &f : { line.left, line.right }) {
+                if (f) {
+                    ret.push_back(f->label);
+                }
+            }
+        }
+        return ret;
+    }
+};
+
+void test_swim_fields()
+{
+    SwimActivity const t;
+    CHECK_EQ(t.value("Avg Pace"), "1:27 /100m");
+    CHECK_EQ(t.value("Pool Length"), "25 m");
+    CHECK_EQ(t.value("Lengths"), "6");
+    CHECK_EQ(t.value("Strokes/Length"), "14.2");
+    CHECK_EQ(t.value("SWOLF"), "36");
+    // Not all of it freestyle: the main stroke.
+    CHECK_EQ(t.value("Stroke"), "Freestyle");
+    CHECK_EQ(t.value("Avg Speed"), "<none>");
+    CHECK_EQ(t.value("Max Pace"), "<none>");
+}
+
+void test_swim_fields_of_laps()
+{
+    SwimActivity const t;
+    // All freestyle: no stroke.
+    auto const first = t.labels(t.activity.laps[0].segment);
+    CHECK(std::ranges::contains(first, "SWOLF"));
+    CHECK(!std::ranges::contains(first, "Stroke"));
+    // A rest has only its time.
+    CHECK(t.labels(t.activity.laps[1].segment) == std::vector<std::string> { "Elapsed Time" });
+}
+
+void test_yard_pool_length()
+{
+    SwimActivity t;
+    t.activity.pool_length = 22.86f;
+    CHECK_EQ(t.value("Pool Length"), "22.86 m");
+}
+
+void test_swim_lap_summary()
+{
+    SwimActivity const t;
+    CHECK_EQ(lap_summary(t.activity, 0), "Lap 1 of 2 · 100 m · 01:20");
+    CHECK_EQ(lap_summary(t.activity, 1), "Rest · 45.000");
+    CHECK_EQ(lap_summary(t.activity, 2), "Lap 2 of 2 · 50 m · 50.000");
+}
+
+void test_swim_lap_table()
+{
+    SwimActivity const       t;
+    auto const               table = lap_table(t.activity);
+    std::vector<std::string> headers;
+    for (auto const &column : table.columns) {
+        headers.push_back(column.header);
+    }
+    CHECK(headers == (std::vector<std::string> { "Lap", "Time", "Lengths", "Distance", "Pace", "Str/Len", "SWOLF" }));
+    CHECK_EQ(table.rows.size(), 3uz);
+    if (table.rows.size() == 3) {
+        CHECK(table.rows[0] == (TableRow { "1", "01:20", "4", "100 m", "1:20 /100m", "15.2", "35" }));
+        CHECK(table.rows[1] == (TableRow { "Rest", "45.000", "", "", "", "", "" }));
+        CHECK(table.rows[2] == (TableRow { "2", "50.000", "2", "50 m", "1:40 /100m", "12.0", "37" }));
+    }
+}
+
 void test_lap_summary()
 {
     TestActivity t { sport::Running, std::vector<record>(20), { { 0, 10, 1000, 300 }, { 10, 20, 1500, 450 } } };
@@ -1430,6 +1544,11 @@ int main()
     test_pace_of_more_than_a_day();
     test_lap_fields();
     test_lap_summary();
+    test_swim_fields();
+    test_swim_fields_of_laps();
+    test_yard_pool_length();
+    test_swim_lap_summary();
+    test_swim_lap_table();
     test_titled_lap();
     test_leg_summary();
     test_lap_table_columns_for_a_run();

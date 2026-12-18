@@ -65,7 +65,8 @@ std::string delete_question(Activity const &activity);
 std::string deleted_status(Activity const &activity);
 
 // The line under the title while lap `lap` is selected: which lap it is,
-// and its summary, e.g. "Lap 3 of 8 · 1.00 km · 4:52".
+// and its summary, e.g. "Lap 3 of 8 · 1.00 km · 4:52". A pool swim's
+// intervals are numbered without its rests, and a rest is "Rest · 00:45".
 std::string lap_summary(Activity const &activity, size_t lap);
 
 // The line under the title while a range dragged in the graph is selected,
@@ -105,6 +106,8 @@ struct GraphLabel {
 [[nodiscard]] bool is_on_foot(Activity const &activity);
 // "5:02 min/km".
 [[nodiscard]] std::string format_pace(float32 seconds_per_km);
+// A pool swim's pace, "1:52 /100m".
+[[nodiscard]] std::string format_swim_pace(float32 seconds_per_100m);
 // The same pace without the unit, "5:02".
 [[nodiscard]] std::string pace_minutes(float32 seconds_per_km);
 
@@ -130,7 +133,8 @@ std::vector<DataLine> data_fields(Activity const &activity);
 
 // The same for a segment of the activity, such as a lap's, which starts at
 // record `first_record`. The fields are chosen by the activity's sport, and
-// by the data the segment has. A field's mark_at is an index into the
+// by the data the segment has: a pool swim's are its pace /100m, pool,
+// lengths, strokes per length, SWOLF, and stroke when not all freestyle. A field's mark_at is an index into the
 // activity's records.
 // While comparing, `comparison`'s lines take the place of the HR, power
 // and cadence lines.
@@ -144,7 +148,9 @@ std::vector<DataLine> data_fields(Activity const &activity, Segment const &segme
 
 // The lap table's columns and rows: Lap and Time, and Distance, Pace or
 // Speed, Avg HR, Avg Power, Cadence and Climb if the activity has that
-// data. A lap without the data has an empty cell.
+// data. A lap without the data has an empty cell. A pool swim's: Lap,
+// Time, Lengths, Distance, Pace /100m, Str/Len, SWOLF and Avg HR, with
+// its intervals numbered and its rests "Rest", with only their time.
 struct LapTable {
     std::vector<TableColumn> columns { };
     std::vector<TableRow>    rows { };

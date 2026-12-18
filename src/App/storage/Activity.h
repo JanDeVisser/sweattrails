@@ -24,6 +24,7 @@
 #include <fit/FIT.h>
 #include <fit/Profile.h>
 #include <storage/Devices.h>
+#include <storage/Swim.h>
 #include <storage/Types.h>
 
 namespace ST {
@@ -218,6 +219,9 @@ struct Segment {
     // against the LTHR, which the segment doesn't know.
     std::optional<float64> hr_load { };
     std::optional<Box>     box { };
+    // A pool swim's, from its lengths: see specs/76-pool-swims.md. Its
+    // moving time is the segment's.
+    std::optional<SwimStats> swim { };
 
     void analyze(std::span<record> records, bool smooth);
 
@@ -244,6 +248,7 @@ struct Lap {
 struct Leg {
     std::optional<FIT::sport>     sport { };
     std::optional<FIT::sub_sport> sub_sport { };
+    std::optional<float32>        pool_length { }; // A pool swim's, m
     // From the session; on a deep load, the rest from its records.
     Segment segment { };
     // Its records are Activity::records[first_record, end_record): from
@@ -309,6 +314,10 @@ struct Activity {
     std::vector<record> paused { };
     std::vector<Lap>    laps { };
     std::vector<Lap>    device_laps { }; // The FIT file's, which the user's laps replace
+    // A pool swim's lengths, and its pool's length, on every load: see
+    // specs/76-pool-swims.md.
+    std::vector<Length>    lengths { };
+    std::optional<float32> pool_length { };
     // This one, and the others of the activity, in its `.recordings`
     // folder (specs/31-multiple-recordings.md), on a deep load. Which of
     // them this is: 1 for the main one, then the others by their start.
@@ -376,6 +385,14 @@ struct Activity {
         return depth == LoadingDepth::Deep && recorded.empty();
     }
 
+    // A swim in a pool, with its lengths: its records and stats are made
+    // from them. The swim leg of a multisport activity, on its tab, is
+    // one; the whole isn't.
+    [[nodiscard]] bool is_pool_swim() const
+    {
+        return sport == ST::sport::Swimming && sub_sport == FIT::sub_sport::lap_swimming && !lengths.empty();
+    }
+
     // The starts of the laps after the first: the user's, or the device's.
     [[nodiscard]] std::vector<i64> lap_starts() const;
 
@@ -405,6 +422,9 @@ struct Activity {
 private:
     Error<StorageError> analyze();
     void                take_legs();
+    void                take_lengths(std::span<FIT::length const> fit_lengths);
+    void                make_swim_records();
+    [[nodiscard]] bool  in_pool_swim(DateTime const &t) const;
     bool                load_fit_file_filter(FITDataRecord const &rec);
     StorageResult<bool> load_fit_file(FITFile &fit_file);
     StorageResult<bool> load_fit_file_by_name(fs::path const &file);

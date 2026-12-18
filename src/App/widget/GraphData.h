@@ -24,7 +24,8 @@ namespace ST {
 enum class GraphValue {
     Altitude,
     Speed,
-    Pace, // The speed, on foot, with its scale in min/km
+    Pace,     // The speed, on foot, with its scale in min/km
+    SwimPace, // A pool swim's speed, unsmoothed, with its scale in /100m
     HeartRate,
     Power,
     Cadence,
@@ -42,6 +43,10 @@ constexpr u32 GraphSmoothing = 5;
 // hill, or standing still, is drawn at the bottom, so that the running
 // fills the plot.
 constexpr float SlowestGraphPace = 1200; // s/km
+
+// A pool swim's pace goes no slower than this, 4:00 /100m: a slow length
+// of kicking is drawn at the bottom. A rest isn't drawn at all.
+constexpr float SlowestSwimPace = 240; // s/100m
 
 // Labels along the graph are about this far apart, in pixels, at least.
 constexpr float GraphTickSpacing = 80.0f;
@@ -76,7 +81,8 @@ struct GraphScale {
 // while comparing. None without values, or without any above 0 where it
 // goes from 0. Pace's goes from the slowest speed, but none slower than
 // SlowestGraphPace, unless all of it is: then from the slowest moving one,
-// and none standing still.
+// and none standing still. A pool swim's pace likewise, with
+// SlowestSwimPace.
 [[nodiscard]] std::optional<GraphScale> graph_scale(GraphValue value, std::span<GraphSeries const> series);
 
 // Where `value` goes in a plot `height` high, from the top: the middle
@@ -103,11 +109,13 @@ struct GraphTick {
 // Distance, "5 km". None without distances.
 [[nodiscard]] std::vector<GraphTick> distance_ticks(std::span<record const> records, GraphView const &view, float width);
 
-// The legend's entry for a line: "Pwr 0–612 W", "Pace 3:50–12:00 min/km".
+// The legend's entry for a line: "Pwr 0–612 W", "Pace 3:50–12:00 min/km",
+// "Pace 1:38–2:45 /100m".
 [[nodiscard]] GraphLabel legend_range(Activity const &activity, GraphValue value, GraphScale const &scale);
 // The legend while hovering: the record's values, "Alt 45 m",
 // "Spd 32.4 km/h", "HR 145 bpm", "Pwr 245 W", for those it has. On foot,
-// "Pace 5:02 min/km" in place of the speed, or "Pace –" standing still.
+// "Pace 5:02 min/km" in place of the speed, or "Pace –" standing still. In
+// a pool swim, "Pace 1:52 /100m", or "Pace –" in a rest.
 [[nodiscard]] std::vector<GraphLabel> legend_values(Activity const &activity, record const &recorded);
 // After them, where the marked record is: the time since the first
 // record, "0:42:10", and its distance, "12.34 km", if it has one. None

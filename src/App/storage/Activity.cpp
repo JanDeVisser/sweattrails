@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cmath>
 #include <format>
+#include <ranges>
 #include <system_error>
 
 #include <FileIO.h>
@@ -182,6 +183,13 @@ std::optional<Segment> range_segment(Activity const &activity, size_t first, siz
         }
     }
     ret.moving = Duration { moving };
+    // A rest has records without a speed, which the gaps above count as
+    // moving, and a slow length is under RangeMovingSpeed: a pool swim's
+    // moving time is its lengths'.
+    if (activity.is_pool_swim()) {
+        ret.swim = swim_stats(activity.lengths, from.timestamp.timestamp, to.timestamp.timestamp);
+        ret.moving = ret.swim->moving;
+    }
     ret.analyze(records, false);
     return ret;
 }
@@ -244,7 +252,11 @@ StorageResult<bool> Activity::load_from_dir(fs::path const &dir)
         recordings = 1 + others.size();
         auto const here = std::ranges::find(others, sidecar, [](fs::path const &other) { return fs::path { other }.replace_extension(".json"); });
         recording_number = here == others.end() ? 1 : 2 + static_cast<size_t>(here - others.begin());
-        user_lap_starts = sidecar_laps(sidecar);
+        // A pool swim's laps are the watch's: a lap through a length
+        // would make its lengths and SWOLF mean nothing.
+        if (!is_pool_swim()) {
+            user_lap_starts = sidecar_laps(sidecar);
+        }
         if (user_lap_starts) {
             laps = laps_at(*this, *user_lap_starts);
         }
@@ -879,6 +891,49 @@ StorageResult<bool> Activity::load_from_slice(std::string_view const &buffer)
     return true;
 }
 
+namespace {
+
+// Where a lap's or a leg's lengths end: at its end, or at the next one's
+// start if that's earlier. The 2691 Garmin ends its laps a second into
+// the next, and a length starting in that second is the next lap's.
+u32 lengths_end(auto const &parts, size_t ix)
+{
+    auto const end = parts[ix].segment.end_time.timestamp;
+    return ix + 1 < parts.size() ? std::min(end, parts[ix + 1].segment.start_time.timestamp) : end;
+}
+
+}
+
+// Gives each pool swim leg its pool's length and the stats of its
+// lengths, and takes their moving time: the session's timer time counts
+// the rests.
+void Activity::take_lengths(std::span<FIT::length const> fit_lengths)
+{
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        auto &leg = legs[ix];
+        if (leg.sport != FIT::sport::Swimming || leg.sub_sport != FIT::sub_sport::lap_swimming) {
+            leg.pool_length.reset();
+            continue;
+        }
+        auto const from = leg.segment.start_time.timestamp;
+        auto const to = lengths_end(legs, ix);
+        auto const in_leg = fit_lengths | std::views::filter([from, to](FIT::length const &length) {
+            return from <= length.start_time.timestamp && length.start_time.timestamp < to;
+        }) | std::ranges::to<std::vector>();
+        leg.pool_length = ST::pool_length(leg.pool_length, leg.segment.distance, in_leg);
+        if (!leg.pool_length || in_leg.empty()) {
+            leg.pool_length.reset();
+            continue;
+        }
+        for (auto const &length : in_leg) {
+            lengths.push_back(length_of(length, *leg.pool_length));
+        }
+        pool_length = leg.pool_length;
+        leg.segment.swim = swim_stats(lengths, from, to);
+        leg.segment.moving = leg.segment.swim->moving;
+    }
+}
+
 // The activity's sport and numbers are its session's, or, for several, a
 // multisport activity's, made from its legs.
 void Activity::take_legs()
@@ -897,8 +952,39 @@ void Activity::take_legs()
     }
 }
 
+bool Activity::in_pool_swim(DateTime const &t) const
+{
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        if (legs[ix].pool_length && legs[ix].segment.start_time.timestamp <= t.timestamp && t.timestamp < lengths_end(legs, ix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The pool swim legs' records are made from their lengths: see
+// specs/76-pool-swims.md.
+void Activity::make_swim_records()
+{
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        auto const &leg = legs[ix];
+        if (!leg.pool_length) {
+            continue;
+        }
+        auto const from = leg.segment.start_time.timestamp;
+        auto const to = lengths_end(legs, ix);
+        auto const in_leg = lengths | std::views::filter([from, to](Length const &length) {
+            return from <= length.start.timestamp && length.start.timestamp < to;
+        }) | std::ranges::to<std::vector>();
+        records = swim_records(in_leg, records, from, to);
+    }
+}
+
 Error<StorageError> Activity::analyze()
 {
+    if (depth == LoadingDepth::Deep && !lengths.empty()) {
+        make_swim_records();
+    }
     // Laps are contiguous and in chronological order, so a lap runs from its
     // own start time up to the start time of the next lap. Everything from the
     // start of the last lap onwards belongs to the last lap.
@@ -915,6 +1001,13 @@ Error<StorageError> Activity::analyze()
         lap.first_record = static_cast<size_t>(begin - records.begin());
         lap.end_record = static_cast<size_t>(end - records.begin());
         lap.segment.analyze(std::span { begin, end }, false);
+        if (!lengths.empty() && in_pool_swim(lap.segment.start_time)) {
+            lap.segment.swim = swim_stats(lengths, lap.segment.start_time.timestamp, lengths_end(laps, ix));
+            lap.segment.moving = lap.segment.swim->moving;
+            if (lap.segment.swim->is_rest()) {
+                lap.title = "Rest";
+            }
+        }
     }
     // A shallow load, for a month's list, has neither records nor laps.
     if (is_multisport() && depth == LoadingDepth::Deep) {
@@ -965,6 +1058,7 @@ bool Activity::load_fit_file_filter(FITDataRecord const &rec)
         Leg leg {
             .sport = s->sport,
             .sub_sport = s->sub_sport,
+            .pool_length = s->pool_length,
             .segment = Segment {
                 .start_time = s->start_time,
                 .end_time = s->end_time(),
@@ -1053,8 +1147,9 @@ StorageResult<bool> Activity::load_fit_file(FITFile &fit_file)
     if (title.empty()) {
         title = id.name;
     }
-    SensorList devices;
-    auto const read = fit_file.read_until([this, &devices](FITDataRecord const &rec) {
+    SensorList               devices;
+    std::vector<FIT::length> fit_lengths;
+    auto const               read = fit_file.read_until([this, &devices, &fit_lengths](FITDataRecord const &rec) {
         // Strava's own files have device_info messages without a device
         // index: they name Strava, or nothing, and aren't sensors.
         auto const has_index = [&rec] {
@@ -1068,12 +1163,22 @@ StorageResult<bool> Activity::load_fit_file(FITFile &fit_file)
                 warning(Storage, "Error converting device_info message to struct: {}", info.error());
             }
         }
+        // At every depth: a month's list has the moving time without
+        // the rests too.
+        if (rec.mesg_num == mesg_num::length) {
+            if (auto const length = make_from_rec<FIT::length>(rec); length) {
+                fit_lengths.push_back(*length);
+            } else {
+                trace(Storage, "Leaving out a length that can't be read: {}", length.error());
+            }
+        }
         return load_fit_file_filter(rec);
     });
     if (!read) {
         trace(Storage, "load_fit_file: read_until failed");
         return std::unexpected(StorageError { read.error() });
     }
+    take_lengths(fit_lengths);
     take_legs();
     // Strava's own files start their one lap when the file was made, at
     // the activity's end. A lap from the end on has no records, and isn't

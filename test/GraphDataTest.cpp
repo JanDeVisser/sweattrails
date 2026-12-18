@@ -549,6 +549,61 @@ void test_pace_legend_as_the_hover_shows_it()
     CHECK(!labels.empty() && labels.front().text == "Pace 5:00 min/km");
 }
 
+// A pool swim's pace: a step per length, unsmoothed, and a gap for a
+// rest, which has no speed.
+void test_swim_pace_series()
+{
+    auto records = seconds(6);
+    for (auto ix : { 0uz, 1uz, 2uz }) {
+        records[ix].speed = 1.0f;
+    }
+    records[5].speed = 0.5f;
+    auto const series = graph_series(records, GraphValue::SwimPace);
+    CHECK(series.size() == 6);
+    CHECK(series[2] == std::optional { 1.0f });
+    CHECK(!series[3]);
+    CHECK(series[5] == std::optional { 0.5f });
+}
+
+// 1:40 to 2:00 /100m, and a kick length at 5:00: the scale stops at
+// 4:00, and the kick is drawn at the bottom.
+void test_swim_pace_scale()
+{
+    std::vector<GraphSeries> const swim { { 1.0f, 100.0f / 120, std::nullopt, 100.0f / 300 } };
+    auto const                     scale = graph_scale(GraphValue::SwimPace, swim);
+    CHECK(scale.has_value());
+    if (scale) {
+        CHECK(near(scale->top, 1.0f));
+        CHECK(near(scale->bottom, 100.0f / SlowestSwimPace));
+        CHECK_EQ(graph_y(*scale, 100.0f / 300, 100.0f), 100.0f);
+    }
+    std::vector<GraphSeries> const steady { { 1.0f, 100.0f / 120 } };
+    auto const                     faster = graph_scale(GraphValue::SwimPace, steady);
+    CHECK(faster.has_value() && near(faster->bottom, 100.0f / 120));
+    // All of it slower than 4:00: the plain range.
+    std::vector<GraphSeries> const kick { { 0.3f, 0.35f } };
+    CHECK(graph_scale(GraphValue::SwimPace, kick) == (GraphScale { .bottom = 0.3f, .top = 0.35f }));
+}
+
+void test_swim_pace_legend()
+{
+    TestActivity swim { sport::Swimming };
+    swim.activity.sub_sport = FIT::sub_sport::lap_swimming;
+    swim.activity.lengths = { Length { .active = true } };
+    auto const range = legend_range(swim.activity, GraphValue::SwimPace, { .bottom = 100.0f / 165, .top = 100.0f / 98 });
+    CHECK_EQ(range.text, "Pace 1:38–2:45 /100m");
+    CHECK(ColorIsEqual(range.color, SpeedColor));
+
+    record rec { };
+    rec.speed = 100.0f / 112;
+    auto const labels = legend_values(swim.activity, rec);
+    CHECK(!labels.empty() && labels.front().text == "Pace 1:52 /100m");
+    rec.speed.reset();
+    rec.heart_rate = 130;
+    auto const rest = legend_values(swim.activity, rec);
+    CHECK(rest.size() == 2 && rest.front().text == "Pace –");
+}
+
 // The series over a view: the smoothing at its left edge has the seconds
 // before it.
 void test_series_smoothed_before_the_view()
@@ -715,6 +770,9 @@ int main()
     test_no_distance_ticks_without_distances();
     test_legend_ranges();
     test_legend_values();
+    test_swim_pace_series();
+    test_swim_pace_scale();
+    test_swim_pace_legend();
     test_average_restarts_when_the_clock_goes_back();
     test_repeated_timestamps_are_averaged();
     test_cadence_is_as_recorded();
