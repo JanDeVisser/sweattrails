@@ -8,7 +8,12 @@
  * specs/76-pool-swims.md.
  */
 
+#include <ctime>
+#include <filesystem>
+#include <format>
 #include <string>
+
+#include <FileIO.h>
 
 #include <storage/Activity.h>
 #include <storage/Legs.h>
@@ -277,6 +282,26 @@ void test_second_session_keeps_its_records()
     CHECK(!leg_activity(a, 1).is_pool_swim());
 }
 
+// Laps the user made before, in the sidecar, would cut through lengths:
+// a pool swim keeps the watch's.
+void test_user_laps_ignored()
+{
+    namespace fs = std::filesystem;
+    auto const dir = fs::temp_directory_path() / std::format("sweattrails-pool-swim-{}", std::time(nullptr));
+    fs::create_directories(dir);
+    auto const first = static_cast<i64>(Start) + DateTime::FIT_TIMESTAMP_OFFSET;
+    MUST(write_file_by_name((dir / "dummy.fit").string(), swim_fit()));
+    MUST(write_file_by_name((dir / "dummy.json").string(), std::format(R"({{"laps": [{}]}})", first + 10)));
+    Storage  storage { };
+    Activity a { storage, ActivityID::dummy(ActivityFile::Fit) };
+    a.depth = LoadingDepth::Deep;
+    CHECK(a.load_from_dir(dir).value_or(false));
+    CHECK(!a.user_lap_starts);
+    CHECK_EQ(a.laps.size(), 3uz);
+    std::error_code ec { };
+    fs::remove_all(dir, ec);
+}
+
 void test_not_a_pool_swim()
 {
     // Open water has no lengths.
@@ -302,6 +327,7 @@ int main()
     test_range_moving_time();
     test_untimed_records();
     test_second_session_keeps_its_records();
+    test_user_laps_ignored();
     test_not_a_pool_swim();
     return test_result();
 }

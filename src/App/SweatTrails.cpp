@@ -1564,14 +1564,21 @@ std::shared_ptr<DisplayedActivity> whole_for_keys(pSweatTrails const &sweattrail
 
 // The activity whose laps the lap keys change, if there is one. Not while
 // rendering: the render reads the laps from the same activity, and the
-// video's lap lines would change halfway through.
+// video's lap lines would change halfway through. Nor on a pool swim,
+// whose laps are the watch's intervals: a lap through a length would make
+// its lengths and SWOLF mean nothing (specs/76-pool-swims.md).
 std::shared_ptr<DisplayedActivity> activity_for_lap_keys(pSweatTrails const &sweattrails)
 {
     if (sweattrails->overlay_render) {
         sweattrails->set_status("The laps can't change while a video is rendering");
         return nullptr;
     }
-    return whole_for_keys(sweattrails);
+    auto displayed = whole_for_keys(sweattrails);
+    if (displayed && displayed->activity.is_pool_swim()) {
+        message_box("Not on a pool swim: its laps are the watch's.");
+        return nullptr;
+    }
+    return displayed;
 }
 
 // Makes the range dragged in the graph a lap, and selects it.
