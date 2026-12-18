@@ -344,6 +344,46 @@ void test_lap_without_a_start_time_is_left_out()
     CHECK_EQ(t.activity.records.size(), 2uz);
 }
 
+// The 2025 Garmin writes its session and laps at the start of a pool swim,
+// with the file's start as their timestamps: their ends are the start
+// plus the elapsed time, and the laps aren't left out as after the end.
+void test_timestamps_at_the_start()
+{
+    FITBuilder fit;
+    add_file_id(fit, 1);
+    fit.definition(0, 18,
+        {
+            { .num = 253, .size = 4, .base_type = Uint32 },
+            { .num = 2, .size = 4, .base_type = Uint32 },
+            { .num = 7, .size = 4, .base_type = Uint32 },
+        });
+    fit.message(0);
+    fit.u32_le(Start);
+    fit.u32_le(Start);
+    fit.u32_le(120 * 1000);
+    for (u32 start : { 0u, 60u }) {
+        fit.definition(1, 19,
+            {
+                { .num = 253, .size = 4, .base_type = Uint32 },
+                { .num = 2, .size = 4, .base_type = Uint32 },
+                { .num = 7, .size = 4, .base_type = Uint32 },
+            });
+        fit.message(1);
+        fit.u32_le(Start);
+        fit.u32_le(Start + start);
+        fit.u32_le(60 * 1000);
+    }
+    add_record(fit, 0, 100.0f, 80);
+    add_record(fit, 90, 100.0f, 80);
+    LoadedActivity t { fit.file() };
+    CHECK(t.loaded);
+    CHECK_EQ(t.activity.segment.end_time.timestamp, t.activity.segment.start_time.timestamp + 120);
+    CHECK_EQ(t.activity.laps.size(), 2uz);
+    if (t.activity.laps.size() == 2) {
+        CHECK_EQ(t.activity.laps[1].segment.end_time.timestamp, t.activity.segment.start_time.timestamp + 120);
+    }
+}
+
 // A pool swim has a record per length, with its distance and speed but no
 // timestamp. The swim loads, as a stub when no record has a timestamp.
 void test_records_without_a_timestamp_are_left_out()
@@ -1401,6 +1441,7 @@ int main()
     test_session_and_lap_without_timestamp();
     test_lap_from_the_end_is_left_out();
     test_lap_without_a_start_time_is_left_out();
+    test_timestamps_at_the_start();
     test_records_without_a_timestamp_are_left_out();
     test_unsupported_header_size();
     test_compressed_speed_cut_short();

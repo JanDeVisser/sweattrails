@@ -100,14 +100,27 @@ constexpr static TypeMetaData lap_meta {
     },
 };
 
+namespace {
+
+// A timestamp before the start plus the elapsed time isn't the end: the
+// 2025 Garmin that wrote its laps and session at the start of a pool swim
+// stamped them all with the file's start.
+DateTime end_of(std::optional<DateTime> const &timestamp, DateTime const &start_time, f32 total_elapsed_time)
+{
+    auto const end = start_time.end(Duration { total_elapsed_time });
+    return timestamp && timestamp->timestamp >= end.timestamp ? *timestamp : end;
+}
+
+}
+
 DateTime lap::end_time() const
 {
-    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+    return end_of(timestamp, start_time, total_elapsed_time);
 }
 
 DateTime session::end_time() const
 {
-    return timestamp.value_or(start_time.end(Duration { total_elapsed_time }));
+    return end_of(timestamp, start_time, total_elapsed_time);
 }
 
 template<>

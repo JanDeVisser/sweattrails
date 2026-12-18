@@ -328,8 +328,8 @@ struct record {
 };
 
 // A lap's and a session's timestamp is when it ended. Strava leaves it out
-// of the FIT files it makes itself: end_time() is then the start plus the
-// elapsed time.
+// of the FIT files it makes itself, and a Garmin wrote one that's too
+// early: end_time() is then the start plus the elapsed time.
 struct lap {
     std::optional<message_index> message_index = { };
     std::optional<DateTime>      timestamp = { };
