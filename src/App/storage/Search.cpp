@@ -343,15 +343,17 @@ JSONValue search_schema(std::span<SportCondition const> sports)
     auto const words = array_schema(string_schema());
     auto       date = string_schema();
     date.set("format", JSONValue { "date" });
+    // The place's members aren't nullable: the place itself is. The API
+    // takes at most 16 nullable members in a schema.
     auto near = object_schema({
-        { "lat", nullable_number("Latitude of the place, in degrees") },
-        { "lon", nullable_number("Longitude of the place, in degrees") },
-        { "radius_km", nullable_number("How far from the place the activity may start, in km") },
+        { "lat", number_schema("Latitude of the place, in degrees") },
+        { "lon", number_schema("Longitude of the place, in degrees") },
+        { "radius_km", number_schema("How far from the place the activity may start, in km") },
     });
     auto passes = object_schema({
-        { "lat", nullable_number("Latitude of the place, in degrees") },
-        { "lon", nullable_number("Longitude of the place, in degrees") },
-        { "radius_km", nullable_number("How close to the place the activity's track has to come, in km") },
+        { "lat", number_schema("Latitude of the place, in degrees") },
+        { "lon", number_schema("Longitude of the place, in degrees") },
+        { "radius_km", number_schema("How close to the place the activity's track has to come, in km") },
     });
     return object_schema({
         { "sports", sports_schema(sports) },
