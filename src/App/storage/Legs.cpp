@@ -157,6 +157,7 @@ Activity leg_activity(Activity const &whole, size_t leg)
     Activity ret { whole };
     ret.sport = the_leg.sport.value_or(sport::Generic);
     ret.sub_sport = the_leg.sub_sport;
+    ret.pool_length = the_leg.pool_length;
     ret.segment = the_leg.segment;
     ret.records = slice(whole.records);
     ret.recorded = slice(whole.recorded);

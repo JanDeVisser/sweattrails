@@ -1517,6 +1517,25 @@ target_include_directories(activity_load_test PRIVATE src/App)
 target_link_libraries(activity_load_test PRIVATE ${CURL_LIBRARIES})
 
 sweattrails_test(
+        pool_swim_test
+        test/PoolSwimTest.cpp
+        src/App/storage/Activity.cpp
+        src/App/storage/Legs.cpp
+        src/App/storage/Swim.cpp
+        src/App/storage/Devices.cpp
+        src/App/storage/Laps.cpp
+        src/App/storage/Storage.cpp
+        src/App/storage/Stubs.cpp
+        src/App/storage/Types.cpp
+        src/App/fit/FIT.cpp
+        src/App/fit/Profile.cpp
+        src/App/Coordinates.cpp
+        src/App/Map.cpp
+)
+target_include_directories(pool_swim_test PRIVATE src/App)
+target_link_libraries(pool_swim_test PRIVATE ${CURL_LIBRARIES})
+
+sweattrails_test(
         fit_test
         test/FITTest.cpp
         src/App/fit/FIT.cpp
