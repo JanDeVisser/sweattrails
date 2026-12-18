@@ -145,7 +145,8 @@ std::vector<record> swim_records(std::span<Length const> lengths, std::span<reco
         if (length.active && t < record_end(length)) {
             auto const into = length.duration > 0 ? std::min(1.0f, static_cast<float32>(t - length.start.timestamp) / length.duration) : 1.0f;
             rec.distance = before + length.distance * into;
-            rec.speed = length.speed.value_or(length.duration > 0 ? length.distance / length.duration : 0.0f);
+            // Within a length, it has a time: one without has no records.
+            rec.speed = length.speed.value_or(length.distance / length.duration);
             rec.cadence = length.stroke_rate;
         } else if (t >= record_end(length)) {
             // Between two lengths, this one is done.

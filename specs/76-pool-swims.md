@@ -286,3 +286,14 @@ timer was paused.
    records, the GPS records after them), the 2019 swim as a pool swim with
    1522 records, the 2025 swim with 108 lengths, 40 laps, 20 of them
    "Rest", 88 active lengths, moving 2822 s of 3167 s.
+
+How the findings were resolved (Developer, with Jan):
+
+1. Fixed: a lap's lengths end at the next lap's start, and a leg's at
+   the next leg's, as their records do. The 2019-01-08 swim's laps add
+   up to its 50 lengths, 5 of its 10 laps rests.
+2. Left as it is: a range's moving time ends where its elapsed time
+   does.
+3. Can't happen: a length without a time has no records, since it ends
+   in the second it starts, so the 0 speed was never given. The line now
+   says so, and `test_speed_without_the_watchs` pins it.

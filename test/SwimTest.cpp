@@ -140,6 +140,20 @@ void test_length_into_the_next()
     CHECK(near(records[20].speed.value_or(0), 1.25f));
 }
 
+// A length without a speed gets its own, from its time; one without a
+// time either has none, rather than 0, an infinite pace.
+void test_speed_without_the_watchs()
+{
+    auto timed = active(0, 20);
+    timed.speed.reset();
+    auto untimed = active(20, 0);
+    untimed.speed.reset();
+    std::vector const lengths { timed, untimed, active(21, 20) };
+    auto const        records = swim_records(lengths, { }, T0, T0 + 100);
+    CHECK(near(records[5].speed.value_or(0), 1.25f));
+    CHECK(!records[20].speed);
+}
+
 void test_heart_rate_from_file_records()
 {
     std::vector const lengths { active(0, 10) };
@@ -216,6 +230,7 @@ int main()
     test_rest_has_no_speed();
     test_gap_between_lengths();
     test_length_into_the_next();
+    test_speed_without_the_watchs();
     test_heart_rate_from_file_records();
     test_other_session_records_kept();
     test_stats();
