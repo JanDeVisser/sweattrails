@@ -302,6 +302,43 @@ void test_user_laps_ignored()
     fs::remove_all(dir, ec);
 }
 
+// A lap's timestamp can be a second after the next lap's start (product
+// 2691): a length starting in that second belongs to the next lap only.
+void test_laps_dont_share_lengths()
+{
+    FITBuilder fit;
+    add_file_id(fit, 1);
+    add_records(fit, 60, 120, 0);
+    add_length(fit, 0, 20);
+    add_length(fit, 20, 20);
+    add_length(fit, 40, 20);
+    for (auto const start : { 0u, 20u, 40u }) {
+        fit.definition(1, 19,
+            {
+                { .num = 253, .size = 4, .base_type = Uint32 },
+                { .num = 2, .size = 4, .base_type = Uint32 },
+                { .num = 7, .size = 4, .base_type = Uint32 },
+                { .num = 8, .size = 4, .base_type = Uint32 },
+            });
+        fit.message(1);
+        fit.u32_le(Start + start + 21);
+        fit.u32_le(Start + start);
+        fit.u32_le(20'500);
+        fit.u32_le(20'500);
+    }
+    add_pool_session(fit, { .count = 60, .distance = 75 });
+    Loaded      t { fit.file() };
+    auto const &laps = t.activity.laps;
+    CHECK(t.loaded);
+    CHECK_EQ(laps.size(), 3uz);
+    size_t total { 0 };
+    for (auto const &lap : laps) {
+        total += lap.segment.swim ? lap.segment.swim->lengths : 0;
+        CHECK_EQ(lap.segment.swim->lengths, 1uz);
+    }
+    CHECK_EQ(total, 3uz);
+}
+
 void test_not_a_pool_swim()
 {
     // Open water has no lengths.
@@ -328,6 +365,7 @@ int main()
     test_untimed_records();
     test_second_session_keeps_its_records();
     test_user_laps_ignored();
+    test_laps_dont_share_lengths();
     test_not_a_pool_swim();
     return test_result();
 }

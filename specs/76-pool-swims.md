@@ -258,4 +258,31 @@ timer was paused.
 
 ## Review notes
 
-*Filled in by the Reviewer.*
+1. **Bug: a length is counted in two laps when a lap's end is after the
+   next lap's start.** `Activity::analyze()` (Activity.cpp, the
+   `swim_stats(lengths, lap.segment.start_time, lap.segment.end_time)`
+   call) uses the lap's `end_time()`, its timestamp, but the records are
+   cut at the next lap's start. On the 2019-01-08 swim (product 2691) the
+   laps' timestamps run 1 s into the next lap: lap 1 is 0..267, lap 2
+   starts at 266, so the length starting at 266 is in both. The laps'
+   lengths add up to 53, the swim has 50; two laps show "1 length, moving
+   1 s". Fix: end a lap's lengths at the next lap's start (the last lap's
+   at the activity's end), as the records are. Test
+   `test_laps_dont_share_lengths` in `PoolSwimTest.cpp` fails (5 lengths
+   in 3 laps, expected 3). The same applies to `take_lengths()` for legs
+   if two sessions overlap by a second.
+2. Suggestion: `range_segment()` for a range of the whole swim, first to
+   last record, counts the moving time up to the last record's second, so
+   it is 1 s short (59 s for 60 s of lengths), and a length starting in
+   the last second isn't counted. Consistent with how the elapsed time of
+   a range is taken, so only worth fixing if it shows.
+3. Suggestion: `swim_records()` gives speed 0 to an active length with a
+   0 duration and no speed; a 0 speed reaches the pace graph as an
+   infinite pace (the 4:00 floor catches the scale, but the line goes to
+   the bottom, and the hover says "Pace –"). Leaving the speed out would
+   be a gap, like a rest. Not seen in real files.
+4. Checked against the real files, no problem: the 910XT file loads as
+   two legs (91 active lengths of 97 on the swim leg, 20 m pool, 3315
+   records, the GPS records after them), the 2019 swim as a pool swim with
+   1522 records, the 2025 swim with 108 lengths, 40 laps, 20 of them
+   "Rest", 88 active lengths, moving 2822 s of 3167 s.
