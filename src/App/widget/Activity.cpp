@@ -627,14 +627,18 @@ void ActivityGraph::render()
 }
 
 // Altitude as an area under the lines, and speed, heart rate and power,
-// power on top.
+// power on top. A pool swim's pace, heart rate and stroke rate.
 void ActivityGraph::render_lines(int width, int height)
 {
     auto const &shown = activity->activity;
     auto const  recorded = as_recorded(shown);
     auto const  h = static_cast<float>(height);
-    auto const  speed = is_on_foot(shown) ? GraphValue::Pace : GraphValue::Speed;
-    for (auto const value : { GraphValue::Altitude, speed, GraphValue::HeartRate, GraphValue::Power }) {
+    std::vector values { GraphValue::Altitude, is_on_foot(shown) ? GraphValue::Pace : GraphValue::Speed, GraphValue::HeartRate, GraphValue::Power };
+    // A pool swim's lengths in pace /100m, and their stroke rate.
+    if (shown.is_pool_swim()) {
+        values = { GraphValue::SwimPace, GraphValue::HeartRate, GraphValue::Cadence };
+    }
+    for (auto const value : values) {
         // The scale is the values', not the columns': a column averages
         // its records, and would hide the lowest and highest of them.
         auto const series = view_series(graph_series(recorded, value), rendered_view);

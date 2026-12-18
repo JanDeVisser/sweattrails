@@ -247,6 +247,11 @@ std::string format_pace(float32 seconds_per_km)
     return std::format("{} min/km", pace_minutes(seconds_per_km));
 }
 
+std::string format_swim_pace(float32 seconds_per_100m)
+{
+    return std::format("{} /100m", pace_minutes(seconds_per_100m));
+}
+
 std::string pace_minutes(float32 seconds_per_km)
 {
     // All of it in minutes, however slow: a watch that logged next to no
