@@ -418,6 +418,19 @@ void test_schema()
     CHECK(schema.try_get<bool>("additionalProperties") == false);
 }
 
+// The API refuses a schema with more than 16 nullable members, so the
+// search has to stay under that, with a sub-sport in the store too.
+void test_schema_unions()
+{
+    std::vector<SportCondition> const sports { { .sport = FIT::sport::Running, .sub_sport = FIT::sub_sport::trail } };
+    auto const                        text = search_schema(sports).serialize();
+    size_t                            count = 0;
+    for (auto pos = text.find(R"("anyOf")"); pos != std::string::npos; pos = text.find(R"("anyOf")", pos + 1)) {
+        ++count;
+    }
+    CHECK(count <= 16uz);
+}
+
 void test_texts()
 {
     ActivitySearch const search { .explanation = "Runs of 18 km or more, since 4 Sep 2026" };
@@ -449,6 +462,7 @@ int main()
     test_decode_bad();
     test_summary_sports();
     test_schema();
+    test_schema_unions();
     test_texts();
     return Test::test_result();
 }
