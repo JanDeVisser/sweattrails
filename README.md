@@ -25,7 +25,8 @@ files you put in its inbox, the `inbox` folder in its data folder
 (`~/Library/Application Support/sweattrails` on macOS,
 `%LOCALAPPDATA%\sweattrails` on Windows). Downloading from Garmin
 Connect, Wahoo and Strava takes some setting up, described in their
-sections below.
+sections below. [QUICKSTART.md](QUICKSTART.md) has the short version of
+setting them up, Claude and backups, with a list of the commands.
 
 ## Requirements
 
