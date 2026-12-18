@@ -891,18 +891,32 @@ StorageResult<bool> Activity::load_from_slice(std::string_view const &buffer)
     return true;
 }
 
+namespace {
+
+// Where a lap's or a leg's lengths end: at its end, or at the next one's
+// start if that's earlier. The 2691 Garmin ends its laps a second into
+// the next, and a length starting in that second is the next lap's.
+u32 lengths_end(auto const &parts, size_t ix)
+{
+    auto const end = parts[ix].segment.end_time.timestamp;
+    return ix + 1 < parts.size() ? std::min(end, parts[ix + 1].segment.start_time.timestamp) : end;
+}
+
+}
+
 // Gives each pool swim leg its pool's length and the stats of its
 // lengths, and takes their moving time: the session's timer time counts
 // the rests.
 void Activity::take_lengths(std::span<FIT::length const> fit_lengths)
 {
-    for (auto &leg : legs) {
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        auto &leg = legs[ix];
         if (leg.sport != FIT::sport::Swimming || leg.sub_sport != FIT::sub_sport::lap_swimming) {
             leg.pool_length.reset();
             continue;
         }
         auto const from = leg.segment.start_time.timestamp;
-        auto const to = leg.segment.end_time.timestamp;
+        auto const to = lengths_end(legs, ix);
         auto const in_leg = fit_lengths | std::views::filter([from, to](FIT::length const &length) {
             return from <= length.start_time.timestamp && length.start_time.timestamp < to;
         }) | std::ranges::to<std::vector>();
@@ -940,21 +954,25 @@ void Activity::take_legs()
 
 bool Activity::in_pool_swim(DateTime const &t) const
 {
-    return std::ranges::any_of(legs, [&t](Leg const &leg) {
-        return leg.pool_length && leg.segment.start_time.timestamp <= t.timestamp && t.timestamp < leg.segment.end_time.timestamp;
-    });
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        if (legs[ix].pool_length && legs[ix].segment.start_time.timestamp <= t.timestamp && t.timestamp < lengths_end(legs, ix)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The pool swim legs' records are made from their lengths: see
 // specs/76-pool-swims.md.
 void Activity::make_swim_records()
 {
-    for (auto const &leg : legs) {
+    for (size_t ix = 0; ix < legs.size(); ++ix) {
+        auto const &leg = legs[ix];
         if (!leg.pool_length) {
             continue;
         }
         auto const from = leg.segment.start_time.timestamp;
-        auto const to = leg.segment.end_time.timestamp;
+        auto const to = lengths_end(legs, ix);
         auto const in_leg = lengths | std::views::filter([from, to](Length const &length) {
             return from <= length.start.timestamp && length.start.timestamp < to;
         }) | std::ranges::to<std::vector>();
@@ -984,7 +1002,7 @@ Error<StorageError> Activity::analyze()
         lap.end_record = static_cast<size_t>(end - records.begin());
         lap.segment.analyze(std::span { begin, end }, false);
         if (!lengths.empty() && in_pool_swim(lap.segment.start_time)) {
-            lap.segment.swim = swim_stats(lengths, lap.segment.start_time.timestamp, lap.segment.end_time.timestamp);
+            lap.segment.swim = swim_stats(lengths, lap.segment.start_time.timestamp, lengths_end(laps, ix));
             lap.segment.moving = lap.segment.swim->moving;
             if (lap.segment.swim->is_rest()) {
                 lap.title = "Rest";
